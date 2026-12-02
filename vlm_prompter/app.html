@@ -1171,8 +1171,8 @@ async function loadPresetText() {
   const d = await api(`/api/preset?id=${encodeURIComponent(id)}`);
   $("#presetText").value = d.text; $("#presetText").dataset.orig = d.text; $("#editId").textContent = id;
 }
-async function savePreset(id) {
-  const d = await api("/api/preset/save", {id, text: $("#presetText").value});
+async function savePreset(id, name = "") {
+  const d = await api("/api/preset/save", {id, text: $("#presetText").value, name});
   if (d.warning) toast("⚠ " + d.warning, 6000); else toast(`saved preset ${d.id}`);
   await loadState(d.id);
 }
@@ -1400,7 +1400,8 @@ async function onDrop(ev) {
 async function loadState(presetId) {
   const d = await api("/api/state");
   S.presets = d.presets; S.modifiers = d.modifiers; S.drives = d.drives || []; S.recent = d.settings.recent_folders || [];
-  $("#preset").innerHTML = d.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+  const nameCount = {}; d.presets.forEach(p => nameCount[p.name] = (nameCount[p.name] || 0) + 1);
+  $("#preset").innerHTML = d.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${nameCount[p.name] > 1 ? ` [${esc(p.id)}]` : ""}</option>`).join("");
   $("#preset").value = presetId || d.settings.default_preset;
   if (!$("#preset").value && d.presets.length) $("#preset").value = d.presets[0].id;
   if (!$("#groupDir").value) $("#groupDir").value = d.settings.group_dir;
@@ -1472,7 +1473,13 @@ function wire() {
   ["#useFacts", "#factsEth"].forEach(s => $(s).addEventListener("change", () => { updateRiSummary(); saveLocal(); }));
   $("#composeBtn").onclick = () => showComposed().catch(fail);
   $("#presetSave").onclick = () => savePreset($("#preset").value).catch(fail);
-  $("#presetSaveAs").onclick = () => { const id = $("#saveAsId").value.trim(); if (!id) return toast("type a new preset id"); savePreset(id).catch(fail); };
+  $("#presetSaveAs").onclick = () => {
+    const id = $("#saveAsId").value.trim(); if (!id) return toast("type a new preset id");
+    const cur = (S.presets.find(p => p.id === $("#preset").value) || {}).name || id;
+    const name = prompt("Name for the new preset, as it will appear in the menu:", `${cur} (copy)`);
+    if (name === null) return;                       // cancelled
+    savePreset(id, name.trim() || id).catch(fail);
+  };
   $("#presetRevert").onclick = () => { $("#presetText").value = $("#presetText").dataset.orig || ""; };
   $("#planBtn").onclick = () => previewNames().catch(fail);
   $("#plan").oninput = e => { const g = e.target.dataset.g; if (g) S.overrides[g] = e.target.value.trim(); };

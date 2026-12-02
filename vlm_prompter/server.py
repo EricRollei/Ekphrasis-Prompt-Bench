@@ -547,6 +547,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error("a preset needs at least a 'system' field")
         if data.get("id") != pid:                      # the file name is the id; keep them in step
             text = re.sub(r"(?m)^id:.*$", f"id: {pid}", text) if re.search(r"(?m)^id:", text) else f"id: {pid}\n{text}"
+        new_name = (body.get("name") or "").strip()
+        if new_name:                                    # 'save as' gives the copy its own menu name
+            line = 'name: "' + new_name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            text = (re.sub(r"(?m)^name:.*$", lambda m: line, text, count=1) if re.search(r"(?m)^name:", text)
+                    else re.sub(r"(?m)^(id:.*)$", lambda m: m.group(1) + "\n" + line, text, count=1))
         path = os.path.join(config.PRESETS_DIR, pid + ".yaml")
         if os.path.isfile(path):
             bak = os.path.join(config.PRESETS_DIR, ".bak")
