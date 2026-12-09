@@ -35,7 +35,15 @@ SYSTEM = (
     "does that DUFF prompts do not - structure, length, staging, how subjects / light / palette / mood are described, "
     "how sources are fused, what is left out. Propose 4-8 concrete, actionable rules a prompt WRITER (another language "
     "model) could follow. Each rule must be supported by the samples; name which samples show it. No rules about "
-    "subject preference or taste unless the samples are unanimous. Reply only with JSON: "
+    "subject preference or taste unless the samples are unanimous. "
+    "Each sample is labelled with its ORIGIN in brackets. 'photobash' prompts were written by fusing several "
+    "different source images into one picture: when a duff photobash prompt failed because the sources did not fit "
+    "together (collage, clashing settings, contradictory light or style), that is a FUSION problem - propose a rule "
+    "about how to fuse sources only if the samples support it, start that rule with 'Photobash:', and never turn a "
+    "fusion failure into a general writing rule. "
+    "Some samples carry the artist's own diagnosis - 'artist's reasons', 'artist's note', 'artist's render note'. "
+    "These are his direct judgement: weigh them above your own reading, and make sure the rules account for them. "
+    "Reply only with JSON: "
     '{"lessons": [{"rule": "...", "why": "evidence from the samples", "examples": ["G3", "D7"]}]}')
 
 
@@ -52,32 +60,82 @@ def _db() -> sqlite3.Connection:
 
 
 # -- 1. lessons ---------------------------------------------------------------------------------------------------------
-def _samples(n_each: int, seed: int) -> Tuple[List[str], List[str]]:
+ORIGINS = {"": "all graded prompts", "photobash": "Photobash prompts only", "other": "everything except Photobash"}
+
+
+def _origin(provenance: str) -> str:
+    try:
+        return str((json.loads(provenance or "{}") or {}).get("variant") or "")
+    except ValueError:
+        return ""
+
+
+def _jlist(text: str) -> List[str]:
+    try:
+        v = json.loads(text or "[]")
+        return [str(x) for x in v] if isinstance(v, list) else []
+    except ValueError:
+        return []
+
+
+def _samples(n_each: int, seed: int, origin: str = "") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Great and duff samples with the artist's evidence. Annotated prompts come first - a surgical note is worth
+    more than another random sample - then the rest at random."""
     with _DB_LOCK:
         con = sqlite3.connect(DB_PATH, timeout=10)
         try:
-            rows = con.execute("SELECT prompt, grade FROM prompt_grades WHERE grade IN ('great','duff')").fetchall()
+            rows = con.execute("SELECT prompt, grade, prompt_sha, reasons, tags, note, provenance FROM prompt_grades "
+                               "WHERE grade IN ('great','duff')").fetchall()
+            render_notes: Dict[str, List[str]] = defaultdict(list)
+            for sha, note in con.execute("SELECT prompt_sha, note FROM ratings WHERE lesson = 1 AND note != ''"):
+                if sha and note.strip():
+                    render_notes[sha].append(note.strip())
         finally:
             con.close()
-    rnd = random.Random(seed)
-    great = [p for p, g in rows if g == "great"]
-    duff = [p for p, g in rows if g == "duff"]
-    rnd.shuffle(great)
-    rnd.shuffle(duff)
     clip = lambda p: p if len(p) <= 1400 else p[:1400] + " ..."
-    return [clip(p) for p in great[:n_each]], [clip(p) for p in duff[:n_each]]
+    items = []
+    for prompt, grade, sha, reasons, tags, note, prov in rows:
+        org = _origin(prov)
+        if origin == "photobash" and not org.startswith("photobash"):
+            continue
+        if origin == "other" and org.startswith("photobash"):
+            continue
+        items.append({"grade": grade, "text": clip(prompt or ""), "origin": org, "reasons": _jlist(reasons),
+                      "tags": _jlist(tags), "note": (note or "").strip(), "render_notes": render_notes.get(sha, [])})
+    rnd = random.Random(seed)
+    rnd.shuffle(items)
+    annotated = lambda s: bool(s["reasons"] or s["note"] or s["render_notes"])
+    items.sort(key=lambda s: not annotated(s))                     # stable: annotated first, shuffled within
+    great = [s for s in items if s["grade"] == "great"][:n_each]
+    duff = [s for s in items if s["grade"] == "duff"][:n_each]
+    return great, duff
 
 
-def propose(settings: Dict[str, Any], model: str = "__loaded__", n_each: int = 20) -> Dict[str, Any]:
+def _sample_text(label: str, s: Dict[str, Any]) -> str:
+    lines = [f"{label} [{s['origin'] or 'origin unknown'}] {s['text']}"]
+    if s["reasons"]:
+        lines.append("   artist's reasons: " + ", ".join(s["reasons"]))
+    if s["tags"]:
+        lines.append("   artist's tags: " + ", ".join(s["tags"]))
+    if s["note"]:
+        lines.append("   artist's note: " + s["note"])
+    for rn in s["render_notes"]:
+        lines.append("   artist's render note: " + rn)
+    return "\n".join(lines)
+
+
+def propose(settings: Dict[str, Any], model: str = "__loaded__", n_each: int = 20, origin: str = "") -> Dict[str, Any]:
     from .jobs import make_client, resolve_model
     from .vision import _parse_json
-    great, duff = _samples(n_each, seed=int(_dt.datetime.now().timestamp()))
+    origin = origin if origin in ORIGINS else ""
+    great, duff = _samples(n_each, seed=int(_dt.datetime.now().timestamp()), origin=origin)
     if len(great) < 5 or len(duff) < 5:
-        return {"ok": False, "error": f"grade more first: need 5+ great and 5+ duff (have {len(great)} / {len(duff)})"}
+        return {"ok": False, "error": f"grade more first: need 5+ great and 5+ duff in {ORIGINS[origin]} "
+                                      f"(have {len(great)} / {len(duff)})"}
     client = make_client(settings)
     api_id, _path, _loaded = resolve_model(client, model or "__loaded__")
-    text = ("GREAT prompts:\n" + "\n\n".join(f"G{i}. {p}" for i, p in enumerate(great, 1))
-            + "\n\nDUFF prompts:\n" + "\n\n".join(f"D{i}. {p}" for i, p in enumerate(duff, 1)))
+    text = ("GREAT prompts:\n" + "\n\n".join(_sample_text(f"G{i}.", s) for i, s in enumerate(great, 1))
+            + "\n\nDUFF prompts:\n" + "\n\n".join(_sample_text(f"D{i}.", s) for i, s in enumerate(duff, 1)))
     r = client.chat(api_id, [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}],
                     max_tokens=4000, temperature=0.3, reasoning="off")
     out = _parse_json(r.content)
@@ -96,7 +154,9 @@ def propose(settings: Dict[str, Any], model: str = "__loaded__", n_each: int = 2
             con.commit()
         finally:
             con.close()
-    return {"ok": True, "added": len(lessons), "model": api_id, "samples": [len(great), len(duff)]}
+    noted = sum(1 for s in great + duff if s["reasons"] or s["note"] or s["render_notes"])
+    return {"ok": True, "added": len(lessons), "model": api_id, "samples": [len(great), len(duff)], "annotated": noted,
+            "origin": ORIGINS[origin]}
 
 
 def lessons() -> List[Dict[str, Any]]:

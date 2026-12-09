@@ -128,6 +128,11 @@ async function loadPhase2() {
   $("#p2").innerHTML = `<h3>Lessons - what separates great from duff</h3>
     <div class="muted">A language model (the one loaded in LM Studio) compares samples of your great and duff prompts and proposes writing rules.
       Nothing changes until you accept one; accepted lessons become the run-wide modifier chip <b>Learned lessons</b>.</div>
+    <div class="muted" style="margin:6px 0">Your reason chips, tags and notes go with each sample as your own diagnosis, and so do render
+      notes you ticked as a prompt-writing lesson. Annotated prompts are sampled first. Each sample is labelled with its origin, and
+      fusion failures in Photobash prompts are kept apart from general writing rules.</div>
+    <select id="lsorigin"><option value="">all graded prompts</option><option value="photobash">Photobash prompts only</option>
+      <option value="other">everything except Photobash</option></select>
     <button id="lsgo">Propose lessons</button> <span id="lsmsg" class="muted"></span>
     ${lessons || '<div class="muted">No lessons yet.</div>'}
     <h3>Suggested grades (from vision-check adherence)</h3>
@@ -139,8 +144,8 @@ async function loadPhase2() {
     <h4>Ungraded prompts with checks (${sg.ungraded.length})</h4>${sg.ungraded.length ? `<table>${head}${sg.ungraded.slice(0, 120).map(row).join("")}</table>` : '<div class="muted">none</div>'}`;
   $("#lsgo").onclick = async () => {
     $("#lsgo").disabled = true; $("#lsmsg").textContent = "the model is reading your great and duff prompts (a minute or two)...";
-    try { const r = await api("/api/lessons/propose", {}); if (r.ok === false) throw new Error(r.error);
-          toast(`${r.added} lessons proposed by ${r.model}`); loadPhase2(); }
+    try { const r = await api("/api/lessons/propose", {origin: $("#lsorigin").value}); if (r.ok === false) throw new Error(r.error);
+          toast(`${r.added} lessons proposed by ${r.model} from ${r.samples[0]} great + ${r.samples[1]} duff (${r.annotated} with your notes) - ${r.origin}`, 8000); loadPhase2(); }
     catch (e) { $("#lsmsg").textContent = "not done: " + e.message; $("#lsgo").disabled = false; }
   };
   document.querySelectorAll("#p2 [data-ls]").forEach(b => b.onclick = async () => {

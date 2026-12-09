@@ -752,7 +752,8 @@ class Handler(BaseHTTPRequestHandler):
     def lessons_propose(self, body):
         from . import prompt_lessons
         try:
-            self._json(prompt_lessons.propose(config.load_settings(), body.get("model") or "__loaded__"))
+            self._json(prompt_lessons.propose(config.load_settings(), body.get("model") or "__loaded__",
+                                              origin=body.get("origin") or ""))
         except Exception as e:                               # LM Studio not reachable / nothing loaded
             self._json({"ok": False, "error": f"{type(e).__name__}: {e}"})
 
