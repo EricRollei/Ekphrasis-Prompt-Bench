@@ -1,0 +1,26 @@
+# DRAFT for review (2026-12-13). Composition and light chips - usable with ANY preset (Ideogram, MOSS, video ...),
+# not just krea2_v3, which already has this built in. {value} is filled in when the chip is used.
+- id: comp_light
+  name: Composition, light and shadow
+  text: >-
+    Describe the composition and the light in plain physical terms. Placement: where the main subject sits in the
+    frame (left or right third, high or low, near an edge), how much of the frame it fills, where the open space is
+    and which way it opens, and where strong lines lead the eye. Light: where the key light comes from, hard or
+    soft, its colour. Shadows: where the dark areas lie and how large they are, crisp or soft edges, which way cast
+    shadows fall, the contact shadows where things touch the ground or each other, and whether the darks are deep
+    black or still hold detail. End this part with one sentence on the light-dark design: low-key or high-key,
+    which large shapes are dark and which are lit. Avoid vague labels such as "dramatic lighting".
+- id: decentre
+  name: Off-centre subject
+  text: >-
+    Do not centre the main subject. Place it in the left or right third (or the upper or lower third), with open
+    space on the side it faces or moves toward, and say so explicitly in the prompt.
+- id: set_light
+  name: Light and shadow
+  text: >-
+    Use this light instead of what the image shows: {value}. Describe the shadows it would cast - where the darks
+    fall, their edges, the contact shadows - so that every shadow agrees with it.
+- id: set_placement
+  name: Placement
+  text: >-
+    Frame the picture this way: {value}. State the subject's position in the frame and where the open space is.
