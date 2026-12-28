@@ -279,6 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/lists/peek": self.lists_peek, "/api/wc/search": self.wc_search, "/api/wc/entries": self.wc_entries,
                 "/api/render/state": self.r_state, "/api/render/status": self.r_status,
                 "/api/render/fields": self.r_fields, "/api/render/for": self.r_for, "/api/models": self.models, "/api/drives": self.drives,
+                "/api/pinakes": self.pinakes_status,
                 "/api/ls": self.ls, "/thumb": self.thumb, "/api/queue": self.queue_get, "/api/queues": self.queues,
                 "/api/queues/load": self.queues_load, "/api/preset": self.preset_get, "/api/job": self.job,
                 "/api/lists": self.lists, "/api/modes": self.modes,
@@ -299,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.upload()
             body = self._body()
             route = {
+                "/api/pinakes/find": self.pinakes_find,
                 "/api/favorite": self.favorite, "/api/expand": self.expand, "/api/queue": self.queue_put,
                 "/api/queues/save": self.queues_save, "/api/preset/save": self.preset_save,
                 "/api/compose": self.compose_preview, "/api/run": self.run, "/api/job/cancel": self.job_cancel,
@@ -404,7 +406,8 @@ class Handler(BaseHTTPRequestHandler):
     def settings_put(self, body):
         allowed = {"group_dir", "load_context_length", "max_side", "default_preset", "wildcards_dir", "sweeps_dir",
                    "lmstudio_models_dir", "comfyui_url", "render_gpu", "render_free_after", "render_preset",
-                   "wc_nsfw", "wc_violence", "wc_content_filter", "wc_strip_lora", "lora_catalog_url", "lora_catalog_db", "sweeps_root"}
+                   "wc_nsfw", "wc_violence", "wc_content_filter", "wc_strip_lora", "lora_catalog_url", "lora_catalog_db", "sweeps_root",
+                   "pinakes_url"}
         with SETTINGS_LOCK:
             s = config.load_settings()
             for k, v in body.items():
@@ -427,6 +430,25 @@ class Handler(BaseHTTPRequestHandler):
                 _remember_folder(s, result["path"])
                 config.save_settings(s)
         self._json(result)
+
+    def pinakes_status(self, q):
+        from . import pinakes
+        self._json(pinakes.status())
+
+    def pinakes_find(self, body):
+        """Search results from Pinakes in the shape of a gallery folder (see _ls)."""
+        from . import pinakes
+        s = config.load_settings()
+        try:
+            found = pinakes.find(body.get("text") or "", body.get("like") or [], str(body.get("source") or ""), int(body.get("limit") or 300))
+        except ValueError as exc:
+            return self._error(str(exc))
+        stem = lambda p: os.path.splitext(p)[0]
+        images = [{"n": os.path.basename(c["path"]), "full": c["path"], "v": 1 if is_video(c["path"]) else 0,
+                   "p": 1 if os.path.isfile(stem(c["path"]) + s["per_image_suffix"]) or os.path.isfile(stem(c["path"]) + s["per_image_suffix_json"]) else 0}
+                  for c in found["cards"] if is_media(c["path"])]
+        self._json({"found": True, "path": found["title"], "sep": os.sep, "parent": "", "dirs": [], "images": images,
+                    "select": "", "deep": False, "truncated": False, "missing": found["asked"] - len(images)})
 
     def media(self, q):
         """The original file, with byte ranges so the browser can seek in videos."""
@@ -842,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
         s = config.load_settings()
         keys = ("group_dir", "wildcards_dir", "sweeps_dir", "lmstudio_models_dir", "load_context_length", "comfyui_url",
                 "render_gpu", "render_free_after", "render_preset", "wc_nsfw", "wc_violence", "wc_content_filter",
-                "wc_strip_lora", "lora_catalog_url", "lora_catalog_db", "sweeps_root")
+                "wc_strip_lora", "lora_catalog_url", "lora_catalog_db", "sweeps_root", "pinakes_url")
         self._json({k: s.get(k) for k in keys})
 
     def r_state(self, q):

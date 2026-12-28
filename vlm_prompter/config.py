@@ -69,6 +69,7 @@ DEFAULTS: Dict[str, Any] = {
     "render_free_after": True,          # shared GPU: ask ComfyUI to free its VRAM after a render batch
     "render_preset": "",                # last render preset used
     "lora_catalog_url": "",
+    "pinakes_url": "",                  # Pinakes (picture search) address, e.g. http://127.0.0.1:8792; empty = not used
     "lora_catalog_db": "",              # optional: the LoRA Catalog's sqlite, read-only - its vision checks feed suggested grades
     "sweeps_root": "",                  # optional: the Eric_Krea2 sweeps folder those checks refer to (output/sweeps)             # LoRA Catalog (Eric_LoRA_Catalog) address for the Review link to its Sweeps page
 

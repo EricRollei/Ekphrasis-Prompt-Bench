@@ -506,6 +506,13 @@ body.mode-ideas #idPane { grid-template-columns:minmax(440px, 660px) 1fr; }
       <button id="addFolder" title="Put every image in the current folder into the queue">+ Add this folder to queue</button>
       <label class="muted"><input type="checkbox" id="recursive" checked> with subfolders</label>
     </div>
+    <div class="tools" id="pkBox" style="display:none;position:static">
+      <div class="pathrow"><input type="text" id="pkText" placeholder="find images by meaning; -word avoids" title="Searches your whole picture library with Pinakes. The results open in the gallery, where everything works as in a folder." style="flex:1;min-width:0;font-size:12.5px"><button id="pkGo">Find</button></div>
+      <select id="pkSource" title="Where to search. The tray opens as it is." style="flex:1;min-width:0;font-size:12.5px"></select>
+      <select id="pkLimit" title="How many images to bring" style="font-size:12.5px"><option>100</option><option selected>300</option><option>1000</option><option>3000</option></select>
+      <button id="pkLike" title="Images that resemble the ones selected in the gallery; words typed above count too">More like selected</button>
+      <span class="muted" id="pkState" style="font-size:12px"></span>
+    </div>
     <div id="dirs"></div>
   </section>
 
@@ -872,7 +879,7 @@ function saveLocal() {
     mImage: $("#mImage").checked, mCaption: $("#mCaption").checked, mFolder: $("#mFolder").checked, mCombined: $("#mCombined").checked, autoSave: $("#autoSave").checked,
     fmt: $("#fmt").value, groupBy: $("#groupBy").value, combined: $("#combined").value, groupDir: $("#groupDir").value,
     onExists: onExists(), dedupe: $("#dedupe").checked, sidecar: $("#sidecar").checked, tw: $("#tw").value, recursive: $("#recursive").checked,
-    onlyNew: $("#onlyNew").checked, path: S.browse?.path || "", model: $("#model").value, ctx: $("#ctx").value,
+    onlyNew: $("#onlyNew").checked, path: (S.browse?.found ? S.beforeFind : S.browse?.path) || "", model: $("#model").value, ctx: $("#ctx").value,
     useFacts: $("#useFacts").checked, factsEth: $("#factsEth").checked };
   try { localStorage.setItem("vlmp.ui", JSON.stringify(v)); } catch {}
 }
@@ -984,9 +991,45 @@ async function browse(path, keep = false) {
 try { $("#deep").checked = localStorage.getItem("vlmp_deep") === "1"; } catch {}
 $("#deep").onchange = () => {
   try { localStorage.setItem("vlmp_deep", $("#deep").checked ? "1" : "0"); } catch {}
-  if (S.browse && S.browse.path) browse(S.browse.path).catch(fail);
+  if (S.browse && S.browse.path && !S.browse.found) browse(S.browse.path).catch(fail);
 };
-const fullPath = i => S.browse.path.replace(/[\\/]+$/, "") + S.browse.sep + S.browse.images[i].n;
+const fullPath = i => S.browse.images[i].full || S.browse.path.replace(/[\\/]+$/, "") + S.browse.sep + S.browse.images[i].n;
+
+/* ------------------------------------------------------------------ finding images with Pinakes (optional, see Settings) */
+async function pkRefresh() {
+  const d = await api("/api/pinakes").catch(() => ({on: false}));
+  $("#pkBox").style.display = d.on ? "flex" : "none";
+  if (!d.on) return d;
+  const now = $("#pkSource").value;
+  $("#pkSource").innerHTML = `<option value="">whole library</option>` + (d.running ? `<option value="tray">the Pinakes tray (${fmtN(d.tray)})</option>` : "") +
+    d.collections.map(c => `<option value="${c.id}">${esc(c.name)}${c.kind === "live" ? " (live)" : ` (${fmtN(c.count)})`}</option>`).join("");
+  $("#pkSource").value = now; if ($("#pkSource").selectedIndex < 0) $("#pkSource").value = "";
+  $("#pkState").textContent = d.running ? "" : "Pinakes is not running";
+  return d;
+}
+async function pkFind(like) {
+  const body = {text: $("#pkText").value.trim(), source: $("#pkSource").value, limit: +$("#pkLimit").value, like: like || []};
+  $("#pkState").textContent = "searching...";
+  try {
+    const d = await api("/api/pinakes/find", body);
+    if (S.browse && !S.browse.found) S.beforeFind = S.browse.path;
+    S.browse = d; S.sel.clear(); S.last = -1; $("#filter").value = "";
+    $("#dirs").innerHTML = `<div class="f up" data-home="1">\u2190 Drives &amp; recent folders</div>` + (S.beforeFind ? `<div class="f up" data-p="${esc(S.beforeFind)}" title="${esc(S.beforeFind)}">\u2190 back to ${esc(base(S.beforeFind) || S.beforeFind)}</div>` : "") +
+      `<div class="cur" title="${esc(d.path)}">${esc(d.path)} <span class="muted">${fmtN(d.images.length)} images</span></div>` + (d.missing ? `<div class="hint">${fmtN(d.missing)} more were found, but their files are not there any more.</div>` : "");
+    applyFilter(); $("#grid").scrollTop = 0; layoutGrid(true); $("#pkState").textContent = "";
+  } catch (e) { $("#pkState").textContent = ""; fail(e); }
+}
+$("#pkGo").onclick = () => pkFind();
+$("#pkText").onkeydown = e => { if (e.key === "Enter") pkFind(); };
+$("#pkSource").onchange = () => { if ($("#pkSource").value) pkFind(); };
+$("#pkSource").onpointerdown = () => { if (Date.now() - (pkRefresh.at || 0) > 15000) { pkRefresh.at = Date.now(); pkRefresh(); } };
+$("#pkLike").onclick = () => S.sel.size ? pkFind([...S.sel].slice(0, 12).map(fullPath)) : toast("select one or more images in the gallery first");
+async function pkArrived() {                             // opened from Pinakes, also when this page was open already: show what was sent
+  const d = await pkRefresh(), m = location.hash.match(/^#pinakes=(tray|\d+)$/);
+  if (m && d.running) { history.replaceState(null, "", "/"); $("#pkText").value = ""; $("#pkSource").value = m[1]; $("#pkLimit").value = "3000"; pkFind(); }
+}
+window.addEventListener("load", () => setTimeout(pkArrived, 700));
+window.addEventListener("hashchange", pkArrived);
 
 /* ------------------------------------------------------------------ gallery: virtual grid (only visible rows exist) */
 function applyFilter() {
@@ -1347,7 +1390,7 @@ async function saveFiles(items, auto = false) {
   renderQueue(); saveQueue();
   toast(`saved: ${lists.length} list file(s)${perImage.length ? `, ${fmtN(perImage.length)} prompt file(s) next to images` : ""} - see the Save tab`, 4500);
   refreshListNames();
-  if (S.browse) browse(S.browse.path, true);
+  if (S.browse && !S.browse.found) browse(S.browse.path, true);
 }
 
 async function whence() {
@@ -1430,7 +1473,7 @@ function wire() {
   $("#path").onkeydown = e => { if (e.key === "Enter") goPath(); };
   $("#path").addEventListener("paste", () => setTimeout(goPath, 0));
   $("#dirs").onclick = e => { const f = e.target.closest(".f"); if (!f) return; if (f.dataset.home) showHome(); else browse(f.dataset.p).catch(fail); };
-  $("#addFolder").onclick = async () => { if (!S.browse) return toast("open a folder first");
+  $("#addFolder").onclick = async () => { if (!S.browse) return toast("open a folder first"); if (S.browse.found) return toast("these are search results, not a folder: press 'all' and then + Add selected");
     if (document.body.classList.contains("mode-photobash")) { $("#pbAddFolder").click(); return; } const d = await api("/api/expand", {paths: [S.browse.path], recursive: $("#recursive").checked}); if (!d.items.length) return toast("no images found"); addItems(d.items); };
   $("#cards").onclick = clickCard;
   $("#cards").ondblclick = e => { const c = e.target.closest(".card"); if (c) showImage(fullPath(+c.dataset.i)); };
@@ -1441,7 +1484,7 @@ function wire() {
   $("#selNone").onclick = () => { S.sel.clear(); paintSel(); };
   $("#addSel").onclick = () => {
     if (document.body.classList.contains("mode-photobash")) { $("#pbAddSel").click(); return; }   // Photobash: sources, not the queue
-    const root = S.browse.path; addItems([...S.sel].sort((a, b) => a - b).map(i => ({image: fullPath(i), root}))); S.sel.clear(); renderGrid(); };
+    const root = i => S.browse.found ? fullPath(i).replace(/[\\/][^\\/]*$/, "") : S.browse.path; addItems([...S.sel].sort((a, b) => a - b).map(i => ({image: fullPath(i), root: root(i)}))); S.sel.clear(); renderGrid(); };
   $("#tw").oninput = () => { layoutGrid(true); saveLocal(); };
   $$(".tabs .tab").forEach(b => b.onclick = () => {
     $$(".tabs .tab").forEach(x => x.classList.toggle("on", x === b));
@@ -2045,6 +2088,7 @@ async function rnOpenSettings() {
     <h3>ComfyUI</h3>
     <label class="setrow"><span>address</span><input type="text" data-set="comfyui_url" value="${esc(st.comfyui_url || "")}"></label>
     <label class="setrow"><span>LoRA Catalog address</span><input type="text" data-set="lora_catalog_url" value="${esc(st.lora_catalog_url || "")}" placeholder="e.g. http://127.0.0.1:8765 - Review links each sweep to its Sweeps page"></label>
+    <label class="setrow"><span>Pinakes address</span><input type="text" data-set="pinakes_url" value="${esc(st.pinakes_url || "")}" placeholder="e.g. http://127.0.0.1:8792 - find images by meaning from the folder column"></label>
     ${rnApiKeysHtml()}
     <label class="setrow"><span>GPU sharing</span><select data-set="render_gpu"><option value="shared" ${st.render_gpu !== "separate" ? "selected" : ""}>one GPU - unload the LM Studio model while rendering (reloaded for the next prompt job)</option><option value="separate" ${st.render_gpu === "separate" ? "selected" : ""}>separate GPUs - render while prompts are written</option></select></label>
     <label class="setrow"><span></span><span><input type="checkbox" data-set="render_free_after" ${st.render_free_after !== false ? "checked" : ""}> one GPU: ask ComfyUI to free its VRAM after a render batch</span></label>
@@ -2837,7 +2881,7 @@ function pbWire() {
   $("#pbClearRes").onclick = () => { if (PB.results.length && !confirm(`Clear ${PB.results.length} mixes from the list?`)) return; PB.results = []; PB.seq = 0; resKeep("pb", []); pbRenderResults(); };
   $("#pbAddSel").onclick = () => { if (!S.sel.size) return toast("select images in the gallery first");
     [...S.sel].sort((a, b) => a - b).forEach(i => pbAdd(fullPath(i), false)); pbRenderSlots(); pbSave(); };
-  $("#pbAddFolder").onclick = () => { if (!S.browse || !S.browse.path) return toast("open a folder in the gallery first"); pbAdd(S.browse.path, true); pbRenderSlots(); pbSave(); };
+  $("#pbAddFolder").onclick = () => { if (!S.browse || !S.browse.path) return toast("open a folder in the gallery first"); if (S.browse.found) return toast("these are search results: select images and use + selection as one pool"); pbAdd(S.browse.path, true); pbRenderSlots(); pbSave(); };
   $("#pbClear").onclick = () => { PB.slots = []; pbRenderSlots(); pbSave(); };
   $("#pbAddSelPool").onclick = () => {
     if (S.sel.size < 2) return toast("select at least two images in the gallery (Ctrl / Shift click)");
@@ -2848,7 +2892,7 @@ function pbWire() {
   $("#pbSlots").oninput = e => { const w = e.target.dataset.w; if (w !== undefined) { PB.slots[+w].weight = +e.target.value; e.target.nextElementSibling.textContent = e.target.value; pbSave(); } };
   $("#pbSlots").onclick = e => {
     const rm = e.target.closest("[data-rm]"); if (rm) { PB.slots.splice(+rm.dataset.rm, 1); pbRenderSlots(); pbSave(); return; }
-    const af = e.target.closest("[data-addf]"); if (af) { const s = PB.slots[+af.dataset.addf], p = S.browse && S.browse.path;
+    const af = e.target.closest("[data-addf]"); if (af) { const s = PB.slots[+af.dataset.addf], p = S.browse && !S.browse.found && S.browse.path;
       if (!p) return toast("open a folder in the gallery first"); s.folders = s.folders || [s.path];
       if (s.folders.some(f => f.toLowerCase() === p.toLowerCase())) return toast("that folder is already in this pool");
       s.folders.push(p); pbRenderSlots(); pbSave(); return; }
