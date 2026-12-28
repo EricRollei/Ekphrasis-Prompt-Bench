@@ -441,6 +441,8 @@ body.mode-ideas #idPane { grid-template-columns:minmax(440px, 660px) 1fr; }
 
 /* photobash references mode (Dec 27) */
 .pbref { font:600 12px ui-monospace, Consolas, monospace; background:var(--accent-soft); border-radius:5px; padding:1px 6px; }
+
+.rerr { color:var(--bad); font-weight:600; }
 </style>
 </head>
 <body>
@@ -2071,7 +2073,7 @@ async function rnPoll() {
       s.results.forEach(r => { const k = normText(r.prompt); (RN.strips[k] = RN.strips[k] || []).push(r); RN.active.delete(k); });
       RN.since += s.results.length; if (s.results.length) rnPaint();
       $("#rState").innerHTML = s.running ? `&#8987; ${esc(s.phase || "rendering")} ${s.done || 0}/${s.total || 0} <a href="#" id="rStop" title="Stop after the current image">stop</a>`
-        : (s.total ? `rendered ${s.done}/${s.total}${s.errors ? `, ${s.errors} errors` : ""}` : "");
+        : (s.total ? `rendered ${s.done}/${s.total}${s.errors ? `, <span class="rerr">${s.errors} failed: ${esc((s.last_error || "").slice(0, 160))}</span>` : ""}` : "");
       $("#rState").classList.toggle("rbusy", !!s.running);
       if (!s.running) { RN.active.clear(); rnPaint(); }
       $("#rState").title = s.last_error || ""; if (!s.running && s.last_error) toast(s.last_error, 9000);

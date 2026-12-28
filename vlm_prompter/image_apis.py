@@ -122,6 +122,20 @@ class ApiError(RuntimeError):
 
 
 # ----------------------------------------------------------------------------------------------- http helpers
+def _ssl_context():
+    """certifi's CA bundle when available: the Windows store can lack issuers some services use (fal's file server
+    v3.fal.media failed with 'unable to get local issuer certificate', Dec 28 2026)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+_SSL = _ssl_context()
+
+
 def _http(method: str, url: str, headers: Dict[str, str], body: Optional[Dict[str, Any]] = None,
           timeout: float = 180) -> Any:
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -129,7 +143,7 @@ def _http(method: str, url: str, headers: Dict[str, str], body: Optional[Dict[st
                                  headers={"User-Agent": "EkphrasisPromptBench/1.0", **headers,
                                           **({"Content-Type": "application/json"} if data else {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=_SSL) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:500]
@@ -148,7 +162,7 @@ def _download(url: str, headers: Optional[Dict[str, str]] = None) -> bytes:
     if url.startswith("data:"):
         return base64.b64decode(url.split(",", 1)[1])
     req = urllib.request.Request(url, headers={"User-Agent": "EkphrasisPromptBench/1.0", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with urllib.request.urlopen(req, timeout=180, context=_SSL) as r:
         return r.read()
 
 
@@ -401,12 +415,18 @@ def caps_from_schema(props: Dict[str, Any], root: Dict[str, Any]) -> Dict[str, A
         if f in props:
             caps["count_field"] = f
             break
+    caps["inputs"] = list(props)                     # every input name - image / reference fields are found here
     skip = {"prompt", "seed", "aspect_ratio", "image_size", "width", "height", caps.get("res_field"), caps.get("count_field"),
             "sync_mode", "enable_safety_checker", "webhook"}
     for name, p in props.items():
-        if name in skip:
-            continue
+        if name in skip or name.endswith(("_url", "_urls")) or name in START_FIELDS or name in REF_FIELDS:
+            continue                                 # media inputs are filled by start frame / references, not the form
         p = _resolve(p, root)
+        if not p.get("type") and not p.get("enum"):  # "string or null" and similar: use the non-null alternative
+            alts = [_resolve(s, root) for s in p.get("anyOf", []) + p.get("oneOf", [])]
+            alt = next((s for s in alts if s.get("type") not in (None, "null")), None)
+            if alt:
+                p = {**alt, "default": p.get("default", alt.get("default"))}
         vals = _enum(p, root)
         typ = p.get("type") or ("string" if vals else "")
         if vals:
@@ -558,7 +578,7 @@ def _schema_body(prompt: str, seed, opts: Dict[str, Any], caps: Dict[str, Any]) 
         body[caps["count_field"]] = 1
     body.update(opts.get("extra") or {})
     if opts.get("image"):                               # image-to-video: the model's own start-frame field
-        fields = caps.get("fields") or {}
+        fields = caps.get("inputs") or caps.get("fields") or {}
         name = next((f for f in START_FIELDS if f in fields), None)
         if not name:
             raise ApiError("this model has no start-image input in its schema - untick 'start frame' in the preset")
@@ -567,7 +587,7 @@ def _schema_body(prompt: str, seed, opts: Dict[str, Any], caps: Dict[str, Any]) 
         with open(opts["image"], "rb") as fh:
             body[name] = f"data:{_mt.guess_type(opts['image'])[0] or 'image/png'};base64," + _b64.b64encode(fh.read()).decode("ascii")
     if opts.get("images"):                              # a Photobash references prompt: its pictures, in label order
-        fields = caps.get("fields") or {}
+        fields = caps.get("inputs") or caps.get("fields") or {}
         name = next((f for f in REF_FIELDS if f in fields), None)
         if not name:
             raise ApiError("this prompt uses reference pictures (<Picture 1> ...) but this model takes none - render it "
