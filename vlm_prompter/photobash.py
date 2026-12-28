@@ -9,6 +9,10 @@ Sources (2-4): an image, or a FOLDER = a pool (each mix draws a random image fro
   weight  0-100   how much of the final picture it supplies (relative to the other sources)
   take    "everything", or a list of facets it contributes ONLY (style from one, setting from another ...)
 Modes:
+  references  nothing is fused by us: every source goes to the target model as a reference picture, <Picture 1>,
+          <Picture 2> ... in source order, each with a role (a character, an outfit, the setting ...). For models
+          that take reference images (MiniMax H3 reference video, H3 Image); the prompt points at the pictures by
+          label and a render sends them in the same order.
   blend   the model fuses all sources at once; weights say how strongly each shapes the result
   draw    per mix, every facet is drawn from one source with probability = weight (only sources that offer
           that facet); the model then builds the picture from that assignment. Many mixes = many combinations.
@@ -75,6 +79,25 @@ those aspects and nothing else."""
 DRAW_RULES = """Each aspect of the new picture has been assigned to one source picture. Take that aspect from that
 picture as faithfully as the other aspects allow, and invent whatever is needed to make them belong together.
 Aspects not listed are yours to choose so the whole picture works."""
+
+
+REF_SYSTEM = """You are shown numbered reference pictures. They will be passed to the target model as references, in
+this order: the first is <Picture 1>, the second <Picture 2>, and so on. You write ONE prompt for a NEW picture or
+video that uses them.
+
+Each picture has a role given by the artist (a character, an outfit, a product, the setting, the style and light
+...). Use each picture for its role and only for that role; when no role is given, choose the role that suits what
+the picture shows. Point at each picture by its label exactly as the target format below asks - never as "the first
+image" or by a file name - and do not describe a referenced person's or object's look at length: the picture
+carries it.
+
+Where the pictures clash (different light, era, style or scale), resolve it in the prompt: say which picture sets
+the overall look, and invent what the references do not supply - the space, the light, the action - so everything
+belongs in one scene.
+
+The target model and its prompt format are described next. Follow its format, order and length rules exactly."""
+
+MODES = ("blend", "draw", "references")
 
 
 def _facets_of(src: Dict[str, Any]) -> List[str]:
@@ -167,6 +190,17 @@ def build_messages(preset_system: str, preset_user: str, mode: str, sources: Lis
                    image_url=None) -> List[Dict[str, Any]]:
     if image_url is None:
         from .vision import _image_url as image_url
+    if mode == "references":                          # pictures are passed on as references, not fused
+        content: List[Dict[str, Any]] = []
+        for i, (s, img) in enumerate(zip(sources, images), 1):
+            role = (s.get("role") or "").strip()
+            content.append({"type": "text", "text": f"Picture {i} - passed to the model as <Picture {i}> - role: "
+                                                    + (role or "choose its role from what it shows") + ":"})
+            content.append({"type": "image_url", "image_url": {"url": image_url(img)}})
+        if note:
+            content.append({"type": "text", "text": "Extra direction from the artist: " + note})
+        content.append({"type": "text", "text": ("Now write the prompt. " + preset_user.strip()).strip()})
+        return [{"role": "system", "content": REF_SYSTEM + "\n\n" + preset_system}, {"role": "user", "content": content}]
     system = PB_SYSTEM.format(mode_rules=DRAW_RULES if mode == "draw" else BLEND_RULES) + "\n\n" + preset_system
     total = sum(max(0.0, float(s.get("weight", 50))) for s in sources) or 1.0
     content: List[Dict[str, Any]] = []
@@ -209,7 +243,10 @@ class PhotobashJob:
 
     def start(self, settings: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
         sources = [dict(s) for s in spec.get("sources") or [] if (s.get("path") or "").strip()]
-        if len(sources) < 2:
+        if spec.get("mode") == "references":
+            if not sources:
+                raise ValueError("add at least one reference picture (an image or a folder)")
+        elif len(sources) < 2:
             raise ValueError("photobash needs at least two sources (images or folders)")
         for s in sources:
             s["path"] = s["path"].strip().strip('"')
@@ -239,7 +276,7 @@ class PhotobashJob:
             api_id, gguf, _ = resolve_model(client, spec.get("model") or "__loaded__")
             caps = caps_for(gguf)
             mode_r = normalise_mode(spec.get("reasoning") or preset.reasoning, caps)
-            mode = spec.get("mode") if spec.get("mode") in ("blend", "draw") else "blend"
+            mode = spec.get("mode") if spec.get("mode") in MODES else "blend"
             seed = spec.get("seed")
             rng = random.Random(int(seed) if str(seed or "").strip().lstrip("-").isdigit() else None)
             temp = float(spec.get("temperature") or 0.9)
@@ -294,6 +331,7 @@ class PhotobashJob:
                     res = {"n": n, "prompt": text, "mode": mode, "preset": preset.id, "model": api_id,
                            "images": images, "weights": [s.get("weight", 50) for s in sources],
                            "takes": [s.get("take") or "everything" for s in sources],
+                           "roles": [(s.get("role") or "").strip() for s in sources],
                            "assignment": {f: i + 1 for f, i in (assignment or {}).items()},
                            "tokens": getattr(r, "completion_tokens", None),
                            "flags": flags + (["graded duff before"] if _graded_duff(text) else []),
@@ -335,6 +373,7 @@ def save_results(settings: Dict[str, Any], results: List[Dict[str, Any]], name: 
         main = max(range(len(r["images"])), key=lambda i: float(r["weights"][i] or 0))
         rec = {"line": len(lines), "variant": f"photobash {r['mode']}", "preset": r["preset"], "model": r["model"],
                "images": r["images"], "weights": r["weights"], "takes": r["takes"], "assignment": r["assignment"],
+               "roles": r.get("roles") or [],
                "prompt_sha": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]}
         meta.append(rec)
         index.append({"file": path, "mode": "photobash", "image": r["images"][main], "prompt": text, "model": r["model"],
@@ -359,7 +398,7 @@ def preview(settings: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
     composed = compose(preset, [], "", 1)
     sources = [dict(s) for s in spec.get("sources") or [] if (s.get("path") or "").strip()] or \
         [{"path": "picture-1", "weight": 50}, {"path": "picture-2", "weight": 50}]
-    mode = spec.get("mode") if spec.get("mode") in ("blend", "draw") else "blend"
+    mode = spec.get("mode") if spec.get("mode") in MODES else "blend"
     assignment = draw_assignment(sources, random.Random(0)) if mode == "draw" else None
     note = " ".join(x for x in (directions_text(spec), mods_text(spec), spec.get("note", "")) if x)
     msgs = build_messages(composed.system, composed.user, mode, sources, [s["path"] for s in sources], assignment,

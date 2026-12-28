@@ -515,6 +515,22 @@ def replicate_caps(model: str, key: str) -> Dict[str, Any]:
     return caps
 
 
+REF_FIELDS = ("reference_image_urls", "reference_images", "image_urls", "input_images", "images", "image_input")
+
+
+def _data_uri(path: str, max_side: int = 2048) -> str:
+    """A reference picture as a JPEG data URI, long side at most max_side (keeps request bodies sensible)."""
+    import base64 as _b64
+    import io as _io
+    from PIL import Image as _I, ImageOps as _IO
+    with _I.open(path) as im:
+        im = _IO.exif_transpose(im).convert("RGB")
+        im.thumbnail((max_side, max_side), _I.LANCZOS)
+        buf = _io.BytesIO()
+        im.save(buf, "JPEG", quality=92)
+    return "data:image/jpeg;base64," + _b64.b64encode(buf.getvalue()).decode("ascii")
+
+
 START_FIELDS = ("first_frame_image", "start_image", "first_frame", "start_frame", "image", "image_url", "input_image",
                 "first_frame_url", "start_image_url")
 
@@ -550,6 +566,13 @@ def _schema_body(prompt: str, seed, opts: Dict[str, Any], caps: Dict[str, Any]) 
         import mimetypes as _mt
         with open(opts["image"], "rb") as fh:
             body[name] = f"data:{_mt.guess_type(opts['image'])[0] or 'image/png'};base64," + _b64.b64encode(fh.read()).decode("ascii")
+    if opts.get("images"):                              # a Photobash references prompt: its pictures, in label order
+        fields = caps.get("fields") or {}
+        name = next((f for f in REF_FIELDS if f in fields), None)
+        if not name:
+            raise ApiError("this prompt uses reference pictures (<Picture 1> ...) but this model takes none - render it "
+                           "with a reference model, e.g. fal minimax/h3/reference-to-video")
+        body[name] = [_data_uri(p) for p in opts["images"]]
     return body
 
 

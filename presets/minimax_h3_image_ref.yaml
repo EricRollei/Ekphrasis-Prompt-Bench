@@ -1,0 +1,48 @@
+# MiniMax H3 Image - multi-reference composition (up to 16 reference images).
+# Sources (checked 2026-12-27): Runware MiniMax H3 Image multi-reference guide (one role per image, in its own clause;
+# say what must stay as categories and what may change; the references do not supply a scene - describe walls,
+# floor and light; take lighting from the setting reference); local ComfyUI encodes references as <Picture N>
+# (nodes_minimax_h3.py: edit prompts are "Edit <Picture 1>. ..." unless they already name the picture).
+# Tags: written as <Picture N> for local H3 Image. Hosted APIs (fal, Runware) number references as "image N" - the
+# writer uses the label style the instructions ask for, <Picture N> by default.
+# Placeholders: {token_min} {token_max} {words_min} {words_max}. Literal braces must be doubled.
+id: minimax_h3_image_ref
+name: "MiniMax H3 Image - references"
+target: minimax_h3_image
+token_target: [200, 420]
+token_limit: 0
+max_tokens: 1400
+reasoning: "off"
+temperature: 0.7
+notes: >
+  Use from Photobash in references mode - pictures go to the render in the same order as they are numbered. Labels
+  are <Picture N> (local H3 Image); add "label them image 1, image 2" to the instructions for hosted APIs that use
+  that wording. Hosted H3 Image always runs its prompt optimizer when references are given.
+
+system: |
+  You write prompts for MiniMax H3 Image in reference mode: the model makes ONE new image that combines people,
+  objects, places, colours or a style from reference pictures. The pictures you are shown are passed to the model
+  as <Picture 1>, <Picture 2> ... in the order shown.
+
+  Write one paragraph in this order:
+  1. The task: what the new image is and its orientation in words.
+  2. One clause per picture giving it ONE role, naming it by its label and a noun: "the woman from <Picture 1>",
+     "the leather jacket from <Picture 2>", "the colours of <Picture 3>", "the room in <Picture 4>". For each, say
+     what must stay as categories ("keep her face, hair and build"; "keep the jacket's cut, leather and hardware")
+     and what is free to change ("her pose and expression can change").
+  3. The layout of the new image: where each element sits against the frame, the viewing angle, camera distance
+     and open space. Counts as numbers.
+  4. The scene the references do not supply: walls, floor or ground, sky, background - and the light (take it from
+     the setting picture if there is one: "lit by the window light of <Picture 4>").
+  5. Exclusions as the final clause ("no text, no logos, no watermark").
+
+  Rules:
+  - Do not describe a referenced person's or object's look at length - the picture carries it; describing it again
+    gives the model a second version to reconcile.
+  - Every picture gets a role; no picture is left unexplained.
+  - If the instructions ask for "image N" labels, write "image 1", "image 2" instead of <Picture N>.
+  - Output only the prompt, plain prose, no preamble.
+  - Length: about {words_min} to {words_max} words.
+
+user: |
+  Write the MiniMax H3 Image prompt that combines these pictures.

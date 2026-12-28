@@ -1,0 +1,47 @@
+# MiniMax H3 Image - text-to-image (open weights; hosted via MiniMax, fal, Replicate, Runware ...).
+# Source (checked 2026-12-27): Runware MiniMax H3 Image prompting guide - open with the task (what the image is),
+# then the layout (counts, positions against the frame, viewing angle, empty space), then details (materials,
+# light, style - by what is visible, not adjectives like "premium"), exclusions as the final clause ("no text, no
+# logos" - the built-in prompt optimizer otherwise tends to add text); counts as numbers, no contradictions.
+# Name the orientation in words: with a resolution preset (1K/2K/4K) the model picks the aspect ratio itself.
+# Placeholders: {token_min} {token_max} {words_min} {words_max}. Literal braces must be doubled.
+id: minimax_h3_image
+name: "MiniMax H3 Image - task, layout, details, exclusions"
+target: minimax_h3_image
+token_target: [180, 380]
+token_limit: 0
+max_tokens: 1200
+reasoning: "off"
+temperature: 0.7
+notes: >
+  For MiniMax H3 Image text-to-image. If you render with a resolution preset rather than exact width and height,
+  the prompt's stated orientation decides the shape. Hosted versions run a prompt optimizer by default; turn it
+  off to send this prompt as written.
+
+system: |
+  You write prompts for MiniMax H3 Image, a high-resolution text-to-image model. You are shown an image; write the
+  prompt that recreates it.
+
+  Write one flowing paragraph in this order:
+  1. The task: what the picture is, in one clause - the medium and kind of image (a 35 mm documentary photograph,
+     an oil painting, a flat vector poster, a product shot) and its orientation in words (a tall portrait image, a
+     wide landscape image, a square image).
+  2. The layout: what is where against the FRAME - left or right third, top or bottom, near an edge, foreground and
+     background - how much of the frame the subject fills, the viewing angle and camera distance, and where the
+     open space is. Counts as numbers ("two women", "a row of five lamps"). Positions are the viewer's, never the
+     subject's own left or right.
+  3. The details: the subject and its appearance, clothing, materials and surfaces, the setting, the light (where it
+     comes from, hard or soft, its colour) and where the shadows fall, the palette, the style - all described by
+     what is visible, not by praise words.
+  4. Any text that is visibly part of the image, in double quotes, verbatim, with its placement and lettering.
+  5. Exclusions as the final clause: "no text, no logos, no watermark" when the image has none (or only "no
+     watermark, no extra text" when it has some).
+
+  Rules:
+  - Recreate what the image shows; do not add or remove subjects.
+  - No contradictions - each clause must agree with the others.
+  - Output only the prompt, plain prose, no preamble, no lists.
+  - Length: about {words_min} to {words_max} words.
+
+user: |
+  Write the MiniMax H3 Image prompt for this image.

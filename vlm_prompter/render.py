@@ -495,7 +495,8 @@ class RenderJob:
                         start = it.get("image") or ""
                         opts = {"aspect_ratio": preset.get("aspect_ratio", ""), "resolution": preset.get("resolution", ""),
                                 "width": w, "height": h, "quality": preset.get("quality", ""), "extra": preset.get("extra") or {},
-                                "image": start if preset.get("start_frame") and os.path.isfile(start) else ""}
+                                "image": start if preset.get("start_frame") and os.path.isfile(start) else "",
+                                "images": [p for p in (it.get("images") or []) if os.path.isfile(p)]}   # references, in order
                         for k, (data, ext) in enumerate(image_apis.generate(preset["backend"], text, seed, preset["model"], opts, key)):
                             path = os.path.join(out_dir, f"{key_p}_{seed}_{k}{ext}")
                             with open(path, "wb") as fh:
@@ -505,6 +506,8 @@ class RenderJob:
                                    "made": _dt.datetime.now().isoformat(timespec="seconds"), "card": it.get("card", "")}
                             if opts["image"]:
                                 rec["start_frame"] = opts["image"]
+                            if opts["images"]:
+                                rec["references"] = opts["images"]
                             with open(INDEX, "a", encoding="utf-8") as fh:
                                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                             with self.lock:

@@ -438,6 +438,9 @@ body.mode-ideas #idPane { grid-template-columns:minmax(440px, 660px) 1fr; }
 .rvvideo { width:100%; border-radius:6px; background:#000; }
 
 .falbar { margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12.5px; }
+
+/* photobash references mode (Dec 27) */
+.pbref { font:600 12px ui-monospace, Consolas, monospace; background:var(--accent-soft); border-radius:5px; padding:1px 6px; }
 </style>
 </head>
 <body>
@@ -659,8 +662,11 @@ body.mode-ideas #idPane { grid-template-columns:minmax(440px, 660px) 1fr; }
     <div class="ftabs" id="pbTabs"><button data-pt="src">&#9638; Sources</button><button data-pt="dir">&#9998; Instructions</button><button data-pt="save">&#10515; Save</button></div>
     <div class="setupband pbband">
     <div class="pbopts pbbasics">
-      <label title="blend: the model fuses all sources at once, weights say how strongly each shapes the result.&#10;draw: for each mix every aspect (subject, setting, light ...) is drawn from one source with probability = weight - many mixes give many combinations">mode
-        <select id="pbMode"><option value="blend">blend</option><option value="draw">draw</option></select></label>
+      <label title="blend: the model fuses all sources at once, weights say how strongly each shapes the result.&#10;draw: for each mix every aspect (subject, setting, light ...) is drawn from one source with probability = weight - many mixes give many combinations.&#10;references: nothing is fused - each source is passed to the model as a reference picture (&lt;Picture 1&gt;, &lt;Picture 2&gt; ...) with a role you give it. Use with a references preset (MiniMax H3 - references, MiniMax H3 Image - references); a render sends the pictures in the same order.">mode
+        <select id="pbMode"><option value="blend">blend</option><option value="draw">draw</option><option value="references">references (H3 video / H3 Image)</option></select></label>
+      <datalist id="pbRoles"><option value="the main character"><option value="a second character"><option value="the outfit / clothing">
+        <option value="a product or prop"><option value="the setting / location"><option value="the style, light and colour">
+        <option value="the first frame (exact)"><option value="the last frame (exact)"><option value="a storyboard / composition"></datalist>
       <label>mixes <input type="number" id="pbMixes" value="4" min="1" max="200" style="width:60px"></label>
       <label title="Higher = bolder, more varied fusions">temperature <input type="number" id="pbTemp" value="0.9" min="0" max="2" step="0.05" style="width:64px"></label>
       <label title="Same seed + same sources = same draws and pool picks">seed <input type="text" id="pbSeed" placeholder="random" style="width:80px"></label>
@@ -2033,6 +2039,11 @@ async function rnLoadState() {
   if (d.current && RN.presets.some(p => p.name === d.current)) $("#rPreset").value = d.current;
   if (d.job && d.job.running) rnPoll();
 }
+function rnRefsOf(text) {                            // a Photobash references prompt's pictures, in label order
+  const k = normText(text);
+  for (const r of (PB.results || [])) if (r.mode === "references" && normText(r.prompt) === k) return r.images || [];
+  return [];
+}
 function rnSourceOf(text) {                          // the picture a prompt was written from, when the page knows it
   const k = normText(text);
   for (const q of (S.queue || [])) if ((q.prompts || []).some(p => normText(typeof p === "string" ? p : p.text || "") === k)) return q.image;
@@ -2042,7 +2053,7 @@ function rnSourceOf(text) {                          // the picture a prompt was
 async function rnStart(items) {
   if (!$("#rPreset").value) { rnOpenSettings(); return toast("make a render preset first (Settings > Render presets)"); }
   const lp = (S.presets || []).find(x => x.id === $("#preset").value);
-  const its = items.map(t => ({text: t, image: rnSourceOf(t)}));     // the source image rides along (start frame)
+  const its = items.map(t => ({text: t, image: rnSourceOf(t), images: rnRefsOf(t)}));     // the source image rides along (start frame)
   let r = await api("/api/render/start", {preset: $("#rPreset").value, items: its});
   if (r.needs_confirm) {                              // a hosted image API bills per image: confirm first
     const cost = r.price ? `About $${r.estimate.toFixed(2)} (${r.images} x $${r.price}).` : "No price is set for this preset - check the service's pricing.";
@@ -2596,7 +2607,7 @@ function pbModsSpec() {
 async function pbPreview() {
   if (!document.body.classList.contains("mode-photobash")) return;
   const tab = document.querySelector('.pbtab[data-pt="dir"]'); if (!tab || tab.style.display === "none") return;
-  const sources = PB.slots.map(s => ({path: s.path, weight: s.weight, take: s.only.length ? s.only : "everything"}));
+  const sources = PB.slots.map(s => ({path: s.path, weight: s.weight, take: s.only.length ? s.only : "everything", role: s.role || ""}));
   const d = await api("/api/photobash/preview", {sources, mode: $("#pbMode").value, preset: $("#preset").value, note: $("#pbNote").value.trim(),
     avoid_text: $("#pbNoText").checked, avoid_marks: $("#pbNoMarks").checked, add_text: $("#pbAddText").value.trim(),
     text_where: $("#pbTextWhere").value.trim(), max_tokens: +$("#pbMaxTok").value || 0, mods: pbModsSpec()});
@@ -2608,7 +2619,7 @@ function pbPreviewSoon() { clearTimeout(pbPrevT); pbPrevT = setTimeout(() => pbP
 async function pbRedo(n) {
   const r = PB.results.find(x => x.n === n); if (!r) return;
   const st = await api("/api/photobash/status?since=0"); if (st.running) return toast("a photobash run is going - redo when it is done");
-  const sources = r.images.map((p, i) => ({path: p, weight: r.weights[i], take: r.takes && r.takes[i] || "everything"}));
+  const sources = r.images.map((p, i) => ({path: p, weight: r.weights[i], take: r.takes && r.takes[i] || "everything", role: (r.roles || [])[i] || ""}));
   await api("/api/photobash/start", {sources, mode: r.mode, mixes: 1, temperature: +$("#pbTemp").value || 0.9, seed: "",
     note: $("#pbNote").value.trim(), preset: r.preset || $("#preset").value, model: $("#model").value, reasoning: $("#mode").value,
     avoid_text: $("#pbNoText").checked, avoid_marks: $("#pbNoMarks").checked, add_text: $("#pbAddText").value.trim(),
@@ -2805,23 +2816,31 @@ function pbPoolEdit(i) {
   paint();
 }
 document.addEventListener("click", e => { if (e.target.id === "pbLoadPool") pbPoolLoad().catch(fail); });
+function pbRoleRow(s, i) {                           // references mode: a role instead of weight and aspects
+  return `<div class="pbw"><span class="pbref">&lt;Picture ${i + 1}&gt;</span> role
+      <input type="text" list="pbRoles" data-role="${i}" value="${esc(s.role || "")}" placeholder="what this picture supplies - e.g. the main character" style="flex:1;min-width:180px">
+      <button data-rm="${i}" title="Remove this source" style="margin-left:6px">&times;</button></div>
+    <div class="muted" style="font-size:11.5px">Passed to the model as &lt;Picture ${i + 1}&gt; - the order of the sources is the numbering. A folder pool gives one picture per mix.</div>`;
+}
+document.addEventListener("input", e => { const r = e.target.closest && e.target.closest("[data-role]"); if (r && PB.slots[+r.dataset.role]) { PB.slots[+r.dataset.role].role = r.value; pbSave(); } });
+$("#pbMode").addEventListener("change", () => pbRenderSlots());
 function pbRenderSlots() {
   $("#pbSlots").innerHTML = PB.slots.length ? PB.slots.map((s, i) => `<div class="pbslot" data-i="${i}">
       <div class="pbthumb">${pbSlotThumb(s)}</div>
       <div class="pbbody">
         <div class="pbpath" title="${esc([...(s.folder ? (s.folders || [s.path]) : []), ...(s.files || [])].join("\n") || s.path)}">${i + 1}. ${pbPoolTag(s)}${pbSlotLabel(s)}</div>
         <div class="pbpoolbtns">${s.folder ? `<button data-addf="${i}" title="Add the folder open in the gallery to this pool">+ add the gallery's folder</button>` : ""}<button data-adds="${i}" title="Add the images selected in the gallery to this source - from any folder. Repeat in other folders to cherry-pick one pool.">+ add selected images</button>${(s.files || []).length && (s.lastAdd || []).length ? `<button data-undo="${i}" title="Take out the ${s.lastAdd.length} image(s) added last">&minus; remove last added</button>` : ""}<button data-pedit="${i}" title="See every image in this source: remove some, or move them to another source">&#9998; edit pool</button><button data-psave="${i}" title="Save this source to your pool library (picked images are copied)">&#10515; save pool</button></div>
-        <div class="pbw">weight <input type="range" min="0" max="100" value="${s.weight}" data-w="${i}"> <span>${s.weight}</span>
+        ${$("#pbMode").value === "references" ? pbRoleRow(s, i) : `<div class="pbw">weight <input type="range" min="0" max="100" value="${s.weight}" data-w="${i}"> <span>${s.weight}</span>
           <button data-rm="${i}" title="Remove this source" style="margin-left:auto">✕</button></div>
         <div class="pbfac">${PB.facets.map(f => `<button data-f="${f}" data-s="${i}" class="${s.only.includes(f) ? "on" : ""}" title="${s.only.includes(f) ? "click to stop using this aspect" : "use ONLY ticked aspects from this source"}">${f}</button>`).join("")}</div>
-        <div class="muted" style="font-size:11.5px">${s.only.length ? `uses <b>only</b> its ${esc(s.only.join(", "))} - everything else comes from the other sources (untick all to use everything)` : "uses <b>everything</b> from this source - tick aspects to use <b>only</b> those"}</div>
+        <div class="muted" style="font-size:11.5px">${s.only.length ? `uses <b>only</b> its ${esc(s.only.join(", "))} - everything else comes from the other sources (untick all to use everything)` : "uses <b>everything</b> from this source - tick aspects to use <b>only</b> those"}</div>`}
       </div></div>`).join("")
     : '<div class="muted" style="padding:10px 0">Select 2-4 images in the gallery and press "+ selected images", or open a folder and add it as a pool.</div>';
 }
 function pbRenderResults(append) {
   const html = r => `<div class="pbr" data-n="${r.n}">
       <div class="pbrh"><label><input type="checkbox" data-keep="${r.n}" ${r.keep ? "checked" : ""}> mix ${r.n}</label>
-        <span class="pbsrc">${r.images.map((p, i) => `<img src="${thumb(p, 120)}" title="${esc(p)} - weight ${r.weights[i]}" alt="">`).join("")}</span>
+        <span class="pbsrc">${r.images.map((p, i) => `<img src="${thumb(p, 120)}" title="${esc(p + (r.mode === "references" ? ` - <Picture ${i + 1}> ${(r.roles || [])[i] || ""}` : ` - weight ${r.weights[i]}`))}" alt="">`).join("")}</span>
         <span class="muted">${esc(r.mode)}${Object.keys(r.assignment || {}).length ? " · " + Object.entries(r.assignment).map(([f, n]) => `${f}:${n}`).join(" ") : ""}</span>
         ${(r.flags || []).map(f => `<span class="rwbadge">${esc(f)}</span>`).join(" ")}
         ${cardGradeBtns("pb", r)}<button data-redo="${r.n}" title="Write this mix again: same pictures${Object.keys(r.assignment || {}).length ? " and aspect assignment" : ""}, new seed - replaces this card">redo</button>
@@ -2835,7 +2854,7 @@ async function pbRun() {
   if (st.running) { await api("/api/photobash/stop", {}); $("#pbState").textContent = "stopping after this mix..."; return; }
   if (PB.slots.length < 2) return toast("add at least two sources");
   if ($("#model").value === "__loaded__" && !(S.loaded || []).length) return toast("nothing is loaded in LM Studio - load a model there or pick one at the top", 5000);
-  const sources = PB.slots.map(s => ({path: s.path, paths: pbPoolPaths(s), weight: s.weight, take: s.only.length ? s.only : "everything"}));
+  const sources = PB.slots.map(s => ({path: s.path, paths: pbPoolPaths(s), weight: s.weight, take: s.only.length ? s.only : "everything", role: s.role || ""}));
   await api("/api/photobash/start", {layout: layoutSpec(), trigger: $("#trigger").value.trim(), sources, mode: $("#pbMode").value, mixes: +$("#pbMixes").value || 4, temperature: +$("#pbTemp").value || 0.9,
     seed: $("#pbSeed").value.trim(), note: $("#pbNote").value.trim(), preset: $("#preset").value, model: $("#model").value, reasoning: $("#mode").value,
     avoid_text: $("#pbNoText").checked, avoid_marks: $("#pbNoMarks").checked, add_text: $("#pbAddText").value.trim(), text_where: $("#pbTextWhere").value.trim(),

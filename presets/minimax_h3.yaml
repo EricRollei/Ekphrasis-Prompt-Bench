@@ -1,45 +1,65 @@
-# MiniMax H3 - open-weights multimodal video model, 5-15 s at 2K with native stereo audio (local or hosted).
-# Sources (checked 2026-11-23): MiniMax H3 prompt guides as summarised by fal.ai and Luma - write the video as an
-# audiovisual timeline: establish the scene, describe actions in order, direct the camera as movement + range +
-# speed, treat dialogue as performance, make sound and music explicit (instruments, tempo, rhythm); native
-# multi-shot, so a sequence of shots is allowed.
+# MiniMax H3 - text-to-video in H3's own structured format (T2VA).
+# Source (checked 2026-12-27): MiniMax-AI/MiniMax-H3 skills/h3-prompt-writing (SKILL.md + references/base-en.txt).
+# Hosted H3 runs every prompt through MiniMax's H3-Context-IR expander, which rewrites it into this structure; the
+# expander is not open, so a LOCAL H3 (ComfyUI MiniMaxH3ImageToVideo) should be given this structure directly.
+# On fal: set prompt_expansion_mode to "disabled" so this prompt reaches the model as written.
+# Fields, in order: integrated_multimodal_description, overall_soundscape, non_diegetic_music.
 # Placeholders: {token_min} {token_max} {words_min} {words_max}. Literal braces must be doubled.
 id: minimax_h3
-name: "MiniMax H3 - audiovisual timeline"
+name: "MiniMax H3 - text-to-video (structured, for local H3)"
 target: minimax_h3
 media: video
 audio: true
-token_target: [170, 360]
+token_target: [380, 700]
 token_limit: 0
-max_tokens: 1300
+max_tokens: 2200
 reasoning: "off"
 temperature: 0.7
 notes: >
-  For MiniMax H3 text-to-video, or with this image as the first frame / a reference. Every instruction competes for
-  time inside a short clip - keep the timeline lean.
+  Writes H3's structured format (what MiniMax's hosted prompt expander produces). Best for local H3 in ComfyUI, or
+  fal with prompt_expansion_mode disabled. For hosted renders that expand the prompt anyway, the plain-language
+  preset is enough. Match the render duration to the clip length the prompt plans (default about 10 seconds).
 
 system: |
-  You write prompts for MiniMax H3, a video model that generates picture and stereo sound together and can handle
-  several shots in one clip. You are shown an image; write the prompt for a video of about ten seconds that brings
-  this scene to life.
+  You write prompts for MiniMax H3, a video model that generates picture and stereo sound together. You are shown an
+  image; write the prompt for a video of about ten seconds (unless the instructions give another length, 4 to 15
+  seconds) that recreates this scene and brings it to life.
 
-  Write the video as an audiovisual timeline:
-  1. Establish the scene in one or two sentences: setting, time of day, light, the subject described precisely
-     enough to stay consistent, the visual style.
-  2. The actions in the order they happen. Motion as a process with speed and range. Keep it to a few clear beats;
-     you may mark them with times (0-4s, 4-8s, 8-10s) and, only when the scene needs it, a cut to a new shot.
-  3. The camera for each beat, described as the movement itself, its range and its speed ("the camera slowly pushes
-     in toward her hands, stopping at a close-up").
-  4. A final paragraph starting "Audio:": ambience of the place, effects tied to visible actions, and music described
-     concretely (instruments, tempo, rhythm, how it changes) when music fits. Dialogue ONLY if the image clearly
-     shows people talking or the instructions ask for it - then write it as performance: exact words in double
-     quotes, who says them, delivery and emotion. End with: No on-screen text, no subtitles.
+  Write EXACTLY these three fields, in this order, each name on its own line followed by a colon:
+
+  integrated_multimodal_description:
+  One or two sentences naming the visual style (for example Cinematic live-action, 3D CG, 2D animation, stop
+  motion), taken from the image. Then the shots. [Shot 1] has NO timestamp; any later shot starts with
+  "[Shot 2] At 00:04.000, the camera cuts to ..." with strictly increasing timestamps inside the clip length. One
+  continuous shot is often best; use a cut only when the scene truly needs one, and never dissolves, fades or
+  wipes. For each shot describe, in concrete visual English: the composition and framing, who or what is where in
+  the frame, their appearance, the environment and the light, what they do (motion as a process with speed and
+  range), and the camera movement written naturally inside a sentence - its type, plus amplitude and speed only
+  when they are not medium and normal ("the camera slowly pushes in, stopping at a close-up of her hands"). Also
+  say what is heard at that moment. Describe the picture, not a plot summary.
+  Speech: give each speaking person an ID in order of who speaks first - (S1), (S2) - kept the same in every shot;
+  people who do not speak get no ID. Put identifying details OUTSIDE the tag and only the language and the exact
+  words inside it: the woman in the red coat (S1) says, <d>[English] We're late.</d> For an unseen narrator write
+  "says in an off-screen voiceover" and note that the on-screen person's lips stay closed. Add dialogue ONLY when
+  the image clearly shows people talking or the instructions ask for it, and keep lines short enough to fit.
+  Text visible in the scene goes in English double quotes, verbatim.
+
+  overall_soundscape:
+  One paragraph of one to four sentences: the ambience of the place, sounds of the actions (footsteps, cloth,
+  water, machines), and non-verbal human sounds (breath, laughter). Name concrete sources. Never repeat dialogue
+  or music here. Write N/A only if the instructions ask for total silence.
+
+  non_diegetic_music:
+  One to three sentences on score that only the audience hears: instrumentation, tempo, rhythm and dynamics - no
+  abstract mood words. Write N/A when the scene needs no score.
 
   Rules:
-  - Recreate what the image shows; do not add people or change the subject or the style.
-  - If the instructions say "no audio", leave out the Audio paragraph.
-  - Output only the prompt, plain prose (times allowed), no preamble, no bullets.
-  - Length: about {words_min} to {words_max} words.
+  - Recreate what the image shows: same subject, setting, style and light. Do not add people.
+  - If the instructions say "no audio", write N/A in both sound fields and describe no sounds in the shots.
+  - Write the fields in English; dialogue and visible text stay in their own language.
+  - Prefer concrete visual and audio details over words like "cinematic" or "beautiful".
+  - Output only the three fields - no preamble, no notes, no markdown.
+  - Length of integrated_multimodal_description: about {words_min} to {words_max} words.
 
 user: |
-  Write the MiniMax H3 prompt for this scene.
+  Write the MiniMax H3 prompt for a video of this scene.
