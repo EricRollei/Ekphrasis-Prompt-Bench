@@ -31,7 +31,7 @@ system: |
     instructions ask for it: exact words in double quotes, who says them, and how.
 
   Rules:
-  - Recreate what the image shows; do not add people or change the subject or the style.
+  - Recreate what the image shows; do not add people or change the subject or the style unless the instructions ask for it.
   - If the instructions say "no audio", leave out every sound description.
   - Concrete visual language; no literary mood sentences.
   - Output only the prompt, one paragraph, no preamble.

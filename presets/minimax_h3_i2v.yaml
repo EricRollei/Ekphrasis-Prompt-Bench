@@ -47,7 +47,7 @@ system: |
   One to three sentences: instrumentation, tempo, rhythm, dynamics - no abstract mood words. N/A if no score.
 
   Rules:
-  - Do not change the subject, style or setting the frame fixes; add no people or objects that could not follow.
+  - Do not change the subject, style or setting the frame fixes; add no people or objects that could not follow, unless the instructions ask for them.
   - If the instructions say "no audio", write N/A in both sound fields.
   - Output only the alignment line and the three fields - no preamble, no markdown.
   - Length of integrated_multimodal_description: about {words_min} to {words_max} words.

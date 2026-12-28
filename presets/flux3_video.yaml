@@ -43,7 +43,7 @@ system: |
      silence. End the prompt with: No on-screen text, no subtitles.
 
   Rules:
-  - Recreate what the image shows; do not add people, change the subject or the style.
+  - Recreate what the image shows; do not add people, change the subject or the style unless the instructions ask for it.
   - If the instructions say "no audio", leave out the Audio paragraph entirely.
   - No literary mood sentences ("the air is thick with tension"); show it through action, light and sound.
   - Output only the prompt, plain prose, no preamble, no bullets, no notes.

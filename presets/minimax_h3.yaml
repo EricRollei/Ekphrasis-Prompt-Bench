@@ -54,7 +54,7 @@ system: |
   abstract mood words. Write N/A when the scene needs no score.
 
   Rules:
-  - Recreate what the image shows: same subject, setting, style and light. Do not add people.
+  - Recreate what the image shows: same subject, setting, style and light. Do not add people unless the instructions ask for them.
   - If the instructions say "no audio", write N/A in both sound fields and describe no sounds in the shots.
   - Write the fields in English; dialogue and visible text stay in their own language.
   - Prefer concrete visual and audio details over words like "cinematic" or "beautiful".

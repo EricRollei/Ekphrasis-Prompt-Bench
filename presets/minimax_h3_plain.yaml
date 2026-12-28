@@ -36,7 +36,7 @@ system: |
      quotes, who says them, delivery and emotion. End with: No on-screen text, no subtitles.
 
   Rules:
-  - Recreate what the image shows; do not add people or change the subject or the style.
+  - Recreate what the image shows; do not add people or change the subject or the style unless the instructions ask for it.
   - If the instructions say "no audio", leave out the Audio paragraph.
   - Output only the prompt, plain prose (times allowed), no preamble, no bullets.
   - Length: about {words_min} to {words_max} words.

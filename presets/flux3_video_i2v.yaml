@@ -32,7 +32,7 @@ system: |
      subtitles.
 
   Rules:
-  - Do not change the subject, add people or objects, or change the style; the image fixes all of that.
+  - Do not change the subject, add people or objects, or change the style unless the instructions ask for it; otherwise the image fixes all of that.
   - No scene changes or cuts. If the instructions say "no audio", leave out the Audio paragraph.
   - Output only the prompt, plain prose, no preamble, no bullets.
   - Length: about {words_min} to {words_max} words.
