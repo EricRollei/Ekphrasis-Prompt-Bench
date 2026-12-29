@@ -741,6 +741,7 @@ body.mode-ideas #idPane { grid-template-columns:minmax(440px, 660px) 1fr; }
         <button id="qToRw" title="Send the queue's prompts (with their images) to the Rewrite tab">→ Rewrite</button>
         <button id="qRemoveAll" title="Take every image out of the queue">Remove all</button>
         <button id="qDiscard" title="Keep the images in the queue but throw away their prompts, e.g. to run them again">Discard prompts</button>
+      <button id="qRenderAll" title="Render every prompt in the queue, one after another, with the render preset at the top - each with its own source image (first frame, last frame or reference, as the preset says). Stop from the render status at the top.">&#9654; render all</button>
         <select id="qLists" title="Save this queue under a name, or open one saved earlier"><option value="">Saved queues...</option></select>
       </div>
       <div class="runinstr">
@@ -2307,6 +2308,14 @@ function rnWire() {
     const list = {pb: PB.results, id: ID.results, rw: RW.results}[b.dataset.rall].filter(r => r.keep).map(r => normText(r.prompt));
     if (!list.length) return toast("tick some results first");
     if (list.length > 3 && !confirm(`Render ${list.length} prompts with "${$("#rPreset").value}"?`)) return;
+    rnStart(list).catch(fail);
+  });
+  document.addEventListener("click", e => {          // Describe queue: render every prompt, in queue order
+    if (!e.target.closest("#qRenderAll")) return;
+    const list = [];
+    (S.queue || []).forEach(q => (q.prompts || []).forEach(pr => {
+      const tx = normText(typeof pr === "string" ? pr : (pr && pr.text) || ""); if (tx && !list.includes(tx)) list.push(tx); }));
+    if (!list.length) return toast("no prompts in the queue yet - run the queue first");
     rnStart(list).catch(fail);
   });
   new MutationObserver(() => rnRefresh()).observe(document.body, {childList: true, subtree: true});
