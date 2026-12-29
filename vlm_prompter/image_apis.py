@@ -225,10 +225,20 @@ def _bfl(prompt, model, seed, opts, caps, key) -> List[bytes]:
     body: Dict[str, Any] = {"prompt": prompt}
     if model == "flux-3-video":                                # text-to-video, or image-to-video from a start frame
         body.update({"mode": "t2v", "aspect_ratio": ratio, "resolution": res or "hd"})
+        if opts.get("images"):
+            raise ApiError("FLUX 3 video takes no reference pictures - use first frame or last frame")
         if opts.get("image"):
             import base64 as _b64
             with open(opts["image"], "rb") as fh:
                 body.update({"mode": "i2v", "keyframes": [_b64.b64encode(fh.read()).decode("ascii")]})
+        if opts.get("end_image"):                              # a timed keyframe at the clip's last second
+            import base64 as _b64
+            dur = str((opts.get("extra") or {}).get("duration") or "")
+            if not dur.isdigit():
+                raise ApiError("for a last frame, set FLUX 3 video's duration to a number of seconds (not auto)")
+            with open(opts["end_image"], "rb") as fh:
+                body.update({"mode": "i2v", "keyframes": [[float(dur), _b64.b64encode(fh.read()).decode("ascii")]],
+                             "duration": int(dur)})
         for k, v in (opts.get("extra") or {}).items():
             if k in caps.get("options", {}):
                 body[k] = int(v) if k == "duration" and str(v).isdigit() else v
@@ -551,6 +561,8 @@ def _data_uri(path: str, max_side: int = 2048) -> str:
     return "data:image/jpeg;base64," + _b64.b64encode(buf.getvalue()).decode("ascii")
 
 
+END_FIELDS = ("end_image_url", "last_frame_image", "last_frame_url", "last_frame", "end_image", "last_image_url",
+              "tail_image_url", "end_frame_url", "last_image")
 START_FIELDS = ("first_frame_image", "start_image", "first_frame", "start_frame", "image", "image_url", "input_image",
                 "first_frame_url", "start_image_url")
 
@@ -586,6 +598,13 @@ def _schema_body(prompt: str, seed, opts: Dict[str, Any], caps: Dict[str, Any]) 
         import mimetypes as _mt
         with open(opts["image"], "rb") as fh:
             body[name] = f"data:{_mt.guess_type(opts['image'])[0] or 'image/png'};base64," + _b64.b64encode(fh.read()).decode("ascii")
+    if opts.get("end_image"):                           # image-to-video ending ON the source image
+        fields = caps.get("inputs") or caps.get("fields") or {}
+        name = next((f for f in END_FIELDS if f in fields), None)
+        if not name:
+            raise ApiError("this model has no last-frame input in its schema - choose 'first frame' or 'reference', or a "
+                           "model that takes an end image")
+        body[name] = _data_uri(opts["end_image"])
     if opts.get("images"):                              # a Photobash references prompt: its pictures, in label order
         fields = caps.get("inputs") or caps.get("fields") or {}
         name = next((f for f in REF_FIELDS if f in fields), None)

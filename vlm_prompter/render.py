@@ -36,7 +36,17 @@ WF_DIR = os.path.join(config.APP_DIR, "workflows")
 PRESET_DIR = os.path.join(config.APP_DIR, "render_presets")
 RENDER_DIR = os.path.join(config.APP_DIR, "renders")
 INDEX = os.path.join(RENDER_DIR, "index.jsonl")
-ROLES = ["prompt", "negative", "seed", "width", "height", "image"]     # image = first frame (a Load Image node)
+ROLES = ["prompt", "negative", "seed", "width", "height", "image", "last_frame", "reference"]   # image = first frame
+SOURCE_USES = ("", "first", "last", "reference")      # how a render preset uses each prompt's source image
+SOURCE_ROLE = {"first": "image", "last": "last_frame", "reference": "reference"}     # ComfyUI mapping role per use
+
+
+def source_use(preset: Dict[str, Any]) -> str:
+    """'' / first / last / reference - presets saved before Dec 29 only had the start_frame tick (= first)."""
+    u = preset.get("source_use") or ""
+    if u not in SOURCE_USES:
+        u = ""
+    return u or ("first" if preset.get("start_frame") else "")
 _NAME = re.compile(r"[^A-Za-z0-9_.+ -]+")
 
 
@@ -253,7 +263,8 @@ PRESET_DEFAULTS = {"backend": "comfyui", "workflow": "", "batch": 1, "seed_mode"
                    "width": 0, "height": 0, "negative": "",
                    "model": "", "quality": "", "price": 0.0,      # hosted image APIs (backend != comfyui)
                    "aspect_ratio": "", "resolution": "", "extra": {},
-                   "start_frame": False}                        # image-to-video: each prompt's source image starts the clip
+                   "start_frame": False,                        # older presets: the source image starts the clip
+                   "source_use": ""}                            # '' | first | last | reference (Dec 29)
 
 
 def list_presets() -> List[Dict[str, Any]]:
@@ -276,7 +287,8 @@ def save_preset(p: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("seed", "width", "height"):
         data[k] = int(data[k] or 0)
     data["price"] = max(0.0, float(data["price"] or 0))
-    data["start_frame"] = bool(data.get("start_frame"))
+    data["source_use"] = source_use(data)
+    data["start_frame"] = data["source_use"] == "first"   # kept in step for older readers
     if not isinstance(data.get("extra"), dict):
         try:
             data["extra"] = json.loads(data["extra"]) if data.get("extra") else {}
@@ -377,9 +389,12 @@ class RenderJob:
             mapping = load_mapping(preset["workflow"])
             if not mapping.get("prompt"):
                 raise ValueError(f"workflow '{preset['workflow']}' has no prompt field mapped - open Settings > Workflows")
-            if preset.get("start_frame") and not mapping.get("image"):
-                raise ValueError(f"this preset uses the source image as the first frame, but workflow '{preset['workflow']}' "
-                                 "has no 'first frame image' field mapped - choose its Load Image node in Settings > Workflows")
+            use = source_use(preset)
+            if use and not mapping.get(SOURCE_ROLE[use]):
+                label = {"first": "first frame image", "last": "last frame image", "reference": "reference image"}[use]
+                raise ValueError(f"this preset sends the source image as the {use if use != 'reference' else 'reference picture'}, "
+                                 f"but workflow '{preset['workflow']}' has no '{label}' field mapped - choose its Load Image "
+                                 "node in Settings > Workflows")
         else:
             mapping = {}
             key = (config.load_settings().get("api_keys") or {}).get(preset["backend"], "")
@@ -423,7 +438,7 @@ class RenderJob:
                 text = " ".join(it["text"].split())
                 key = prompt_key(text)
                 start = ""
-                if preset.get("start_frame"):
+                if source_use(preset):
                     src = it.get("image") or ""
                     if not (src and os.path.isfile(src)):
                         with self.lock:
@@ -452,7 +467,7 @@ class RenderJob:
                     setf("prompt", text)
                     setf("seed", seed)
                     if start:
-                        setf("image", start)
+                        setf(SOURCE_ROLE[source_use(preset)], start)
                     if preset.get("negative"):
                         setf("negative", preset["negative"])
                     w, h = int(preset.get("width") or 0), int(preset.get("height") or 0)
@@ -484,7 +499,8 @@ class RenderJob:
                                    "workflow": preset["workflow"], "comfy_file": im["filename"],
                                    "made": _dt.datetime.now().isoformat(timespec="seconds"), "card": it.get("card", "")}
                             if start:
-                                rec["start_frame"] = it.get("image")
+                                rec["source_image"] = it.get("image")
+                                rec["source_use"] = source_use(preset)
                             with open(INDEX, "a", encoding="utf-8") as fh:
                                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                             with self.lock:
@@ -541,10 +557,18 @@ class RenderJob:
                     self._set(phase=f"{label} - {preset['model']}", current=text[:80])
                     try:
                         start = it.get("image") or ""
+                        use = source_use(preset)
+                        have = bool(start) and os.path.isfile(start)
+                        if use and not have and not (use == "reference" and it.get("images")):
+                            raise ValueError("no source image is known for this prompt - render it from the card it was written on")
+                        refs = [p for p in (it.get("images") or []) if os.path.isfile(p)]       # Photobash references, in order
+                        if use == "reference" and not refs and have:
+                            refs = [start]                                                     # the source image = Image 1
                         opts = {"aspect_ratio": preset.get("aspect_ratio", ""), "resolution": preset.get("resolution", ""),
                                 "width": w, "height": h, "quality": preset.get("quality", ""), "extra": preset.get("extra") or {},
-                                "image": start if preset.get("start_frame") and os.path.isfile(start) else "",
-                                "images": [p for p in (it.get("images") or []) if os.path.isfile(p)]}   # references, in order
+                                "image": start if use == "first" and have else "",
+                                "end_image": start if use == "last" and have else "",
+                                "images": refs}
                         for k, (data, ext) in enumerate(image_apis.generate(preset["backend"], text, seed, preset["model"], opts, key)):
                             path = os.path.join(out_dir, f"{key_p}_{seed}_{k}{ext}")
                             with open(path, "wb") as fh:
@@ -552,8 +576,9 @@ class RenderJob:
                             rec = {"key": key_p, "prompt": text, "path": path, "seed": seed, "preset": preset["name"],
                                    "workflow": "", "backend": preset["backend"], "model": preset["model"],
                                    "made": _dt.datetime.now().isoformat(timespec="seconds"), "card": it.get("card", "")}
-                            if opts["image"]:
-                                rec["start_frame"] = opts["image"]
+                            if use and have:
+                                rec["source_image"] = start
+                                rec["source_use"] = use
                             if opts["images"]:
                                 rec["references"] = opts["images"]
                             with open(INDEX, "a", encoding="utf-8") as fh:

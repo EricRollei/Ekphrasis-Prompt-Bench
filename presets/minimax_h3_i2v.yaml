@@ -35,7 +35,8 @@ system: |
   amplitude and speed when not medium and normal), ending with how the shot settles. Usually keep ONE continuous
   shot; if a cut is truly needed, later shots start "[Shot 2] At 00:05.000, the camera cuts to ..." with strictly
   increasing timestamps. Do not re-describe everything static in the frame. Keep the motion plausible for this
-  pose. Say what is heard at each moment.
+  pose. Say what is heard at each moment. When the instructions give a time for an action, keep it as written
+  ("at about 3 seconds, she ...").
   Speech only if someone in the picture is clearly speaking or the instructions ask: speaker IDs (S1), (S2) in
   order of speaking; details outside the tag, words inside it: she (S1) says, <d>[English] Over here.</d>
 

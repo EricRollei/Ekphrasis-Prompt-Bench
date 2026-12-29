@@ -2138,8 +2138,9 @@ async function rnShowMap() {
   const opt = (role, kind) => `<select data-role="${role}"><option value="">(none)</option>${d.fields.filter(f => f.kind === kind).map(f => {
     const v = f.node + "|" + f.input, cur = (d.mapping[role] || []).join("|");
     return `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(f.node)} ${esc(f.title)} . ${esc(f.input)} = ${esc(String(f.value).slice(0, 40))}</option>`; }).join("")}</select>`;
-  $("#wfMap").innerHTML = [["prompt", "text"], ["negative", "text"], ["seed", "number"], ["width", "number"], ["height", "number"], ["image", "text"]].map(([r, k]) =>
-    `<label class="setrow"><span title="${r === "image" ? "The Load Image node that feeds the first frame - used by render presets with 'start frame' ticked" : ""}">${r === "image" ? "first frame image" : r}${r === "prompt" ? " (required)" : ""}</span>${opt(r, k)}</label>`).join("") + '<div><button id="wfMapSave">Save mapping</button></div>';
+  $("#wfMap").innerHTML = [["prompt", "text"], ["negative", "text"], ["seed", "number"], ["width", "number"], ["height", "number"], ["image", "text"], ["last_frame", "text"], ["reference", "text"]].map(([r, k]) => {
+    const lbl = {image: "first frame image", last_frame: "last frame image", reference: "reference image"}[r];
+    return `<label class="setrow"><span title="${lbl ? `The Load Image node that receives the source image when a render preset uses it as the ${lbl.replace(" image", "")}` : ""}">${lbl || r}${r === "prompt" ? " (required)" : ""}</span>${opt(r, k)}</label>`; }).join("") + '<div><button id="wfMapSave">Save mapping</button></div>';
   $("#wfMapSave").onclick = async () => { const m = {}; document.querySelectorAll("#wfMap [data-role]").forEach(s => { if (s.value) m[s.dataset.role] = s.value.split("|"); });
     await api("/api/render/map", {name: n, mapping: m}); toast("mapping saved"); };
 }
@@ -2175,8 +2176,12 @@ function rnShowPreset() {
       <label class="setrow"><span>price per image or clip (USD)</span><span><input type="number" id="rpPrice" min="0" step="0.001" value="${p.price || 0}" style="width:90px">
         <span class="muted" style="font-size:12px" id="rpPriceNote">from the service's pricing page - used for the cost check before each batch</span></span></label>
     </div>
-    <label class="setrow" id="rpStartRow"><span>start frame</span><span><label><input type="checkbox" id="rpStart" ${p.start_frame ? "checked" : ""}> use each prompt's source image as the first frame (image-to-video)</label>
-      <span class="muted" style="font-size:12px;display:block">For video models: the picture the prompt was written from starts the clip. Prompts without a known source image render from text.</span></span></label>
+    <label class="setrow" id="rpStartRow"><span>source image</span><span>${(() => { const u = p.source_use || (p.start_frame ? "first" : ""); return `<select id="rpSrcUse">
+        <option value="" ${u === "" ? "selected" : ""}>not sent - render from the prompt alone</option>
+        <option value="first" ${u === "first" ? "selected" : ""}>first frame - the clip starts on it</option>
+        <option value="last" ${u === "last" ? "selected" : ""}>last frame - the clip ends on it</option>
+        <option value="reference" ${u === "reference" ? "selected" : ""}>reference picture - Image 1 / &lt;Picture 1&gt;</option></select>`; })()}
+      <span class="muted" style="font-size:12px;display:block">How the picture each prompt was written from goes to the model. Hosted models: their start, end or reference-image input. ComfyUI: the matching Load Image node in the workflow mapping. Photobash references prompts always send their own pictures.</span></span></label>
     <label class="setrow"><span>images per click</span><input type="number" id="rpBatch" min="1" max="8" value="${p.batch}" style="width:70px"></label>
     <label class="setrow" id="rpSeedRow"><span>seed</span><span><select id="rpSeedMode"><option value="random" ${p.seed_mode !== "fixed" ? "selected" : ""}>random each time</option><option value="fixed" ${p.seed_mode === "fixed" ? "selected" : ""}>fixed (compare prompt edits fairly)</option></select> <input type="number" id="rpSeed" value="${p.seed}" style="width:140px"></span></label>
     <div><button class="primary" id="rpSave">Save preset</button></div>`;
@@ -2274,7 +2279,7 @@ function rnShowPreset() {
       negative: api_ ? "" : $("#rpNeg").value.trim(), model: api_ ? rpModel() : "",
       quality: api_ && $("#rpQuality") ? $("#rpQuality").value : "", aspect_ratio: api_ && $("#rpRatio") ? $("#rpRatio").value : "",
       resolution: api_ && $("#rpRes") ? $("#rpRes").value : "", extra, price: api_ ? (+$("#rpPrice").value || 0) : 0,
-      start_frame: !!($("#rpStart") || {}).checked});
+      source_use: ($("#rpSrcUse") || {}).value || ""});
     toast("render preset saved: " + d.name); await rnLoadState(); $("#rPreset").value = d.name; rnOpenSettings();
   };
 }
