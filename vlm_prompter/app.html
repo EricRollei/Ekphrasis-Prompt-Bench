@@ -2138,8 +2138,8 @@ async function rnShowMap() {
   const opt = (role, kind) => `<select data-role="${role}"><option value="">(none)</option>${d.fields.filter(f => f.kind === kind).map(f => {
     const v = f.node + "|" + f.input, cur = (d.mapping[role] || []).join("|");
     return `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(f.node)} ${esc(f.title)} . ${esc(f.input)} = ${esc(String(f.value).slice(0, 40))}</option>`; }).join("")}</select>`;
-  $("#wfMap").innerHTML = [["prompt", "text"], ["negative", "text"], ["seed", "number"], ["width", "number"], ["height", "number"]].map(([r, k]) =>
-    `<label class="setrow"><span>${r}${r === "prompt" ? " (required)" : ""}</span>${opt(r, k)}</label>`).join("") + '<div><button id="wfMapSave">Save mapping</button></div>';
+  $("#wfMap").innerHTML = [["prompt", "text"], ["negative", "text"], ["seed", "number"], ["width", "number"], ["height", "number"], ["image", "text"]].map(([r, k]) =>
+    `<label class="setrow"><span title="${r === "image" ? "The Load Image node that feeds the first frame - used by render presets with 'start frame' ticked" : ""}">${r === "image" ? "first frame image" : r}${r === "prompt" ? " (required)" : ""}</span>${opt(r, k)}</label>`).join("") + '<div><button id="wfMapSave">Save mapping</button></div>';
   $("#wfMapSave").onclick = async () => { const m = {}; document.querySelectorAll("#wfMap [data-role]").forEach(s => { if (s.value) m[s.dataset.role] = s.value.split("|"); });
     await api("/api/render/map", {name: n, mapping: m}); toast("mapping saved"); };
 }
@@ -2274,7 +2274,7 @@ function rnShowPreset() {
       negative: api_ ? "" : $("#rpNeg").value.trim(), model: api_ ? rpModel() : "",
       quality: api_ && $("#rpQuality") ? $("#rpQuality").value : "", aspect_ratio: api_ && $("#rpRatio") ? $("#rpRatio").value : "",
       resolution: api_ && $("#rpRes") ? $("#rpRes").value : "", extra, price: api_ ? (+$("#rpPrice").value || 0) : 0,
-      start_frame: api_ && !!($("#rpStart") || {}).checked});
+      start_frame: !!($("#rpStart") || {}).checked});
     toast("render preset saved: " + d.name); await rnLoadState(); $("#rPreset").value = d.name; rnOpenSettings();
   };
 }
@@ -2820,11 +2820,11 @@ function pbPoolEdit(i) {
 document.addEventListener("click", e => { if (e.target.id === "pbLoadPool") pbPoolLoad().catch(fail); });
 function pbRoleRow(s, i) {                           // references mode: a role instead of weight and aspects
   return `<div class="pbw"><span class="pbref">&lt;Picture ${i + 1}&gt;</span> role
-      <input type="text" list="pbRoles" data-role="${i}" value="${esc(s.role || "")}" placeholder="what this picture supplies - e.g. the main character" style="flex:1;min-width:180px">
+      <input type="text" list="pbRoles" data-pbrole="${i}" value="${esc(s.role || "")}" placeholder="what this picture supplies - e.g. the main character" style="flex:1;min-width:180px">
       <button data-rm="${i}" title="Remove this source" style="margin-left:6px">&times;</button></div>
     <div class="muted" style="font-size:11.5px">Passed to the model as &lt;Picture ${i + 1}&gt; - the order of the sources is the numbering. A folder pool gives one picture per mix.</div>`;
 }
-document.addEventListener("input", e => { const r = e.target.closest && e.target.closest("[data-role]"); if (r && PB.slots[+r.dataset.role]) { PB.slots[+r.dataset.role].role = r.value; pbSave(); } });
+document.addEventListener("input", e => { const r = e.target.closest && e.target.closest("[data-pbrole]"); if (r && PB.slots[+r.dataset.pbrole]) { PB.slots[+r.dataset.pbrole].role = r.value; pbSave(); } });
 $("#pbMode").addEventListener("change", () => pbRenderSlots());
 function pbRenderSlots() {
   $("#pbSlots").innerHTML = PB.slots.length ? PB.slots.map((s, i) => `<div class="pbslot" data-i="${i}">

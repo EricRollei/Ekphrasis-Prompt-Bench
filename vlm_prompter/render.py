@@ -36,7 +36,7 @@ WF_DIR = os.path.join(config.APP_DIR, "workflows")
 PRESET_DIR = os.path.join(config.APP_DIR, "render_presets")
 RENDER_DIR = os.path.join(config.APP_DIR, "renders")
 INDEX = os.path.join(RENDER_DIR, "index.jsonl")
-ROLES = ["prompt", "negative", "seed", "width", "height"]
+ROLES = ["prompt", "negative", "seed", "width", "height", "image"]     # image = first frame (a Load Image node)
 _NAME = re.compile(r"[^A-Za-z0-9_.+ -]+")
 
 
@@ -109,6 +109,30 @@ class Comfy:
     def free(self) -> None:
         self._req("/free", {"unload_models": True, "free_memory": True})
 
+    def upload(self, path: str) -> str:
+        """Copy a picture into ComfyUI's input folder (POST /upload/image); returns the name a Load Image node takes."""
+        import hashlib
+        import uuid
+        ext = os.path.splitext(path)[1].lower() or ".png"
+        name = "ekphrasis_" + hashlib.sha1(os.path.abspath(path).lower().encode("utf-8")).hexdigest()[:16] + ext
+        with open(path, "rb") as fh:
+            data = fh.read()
+        b = uuid.uuid4().hex
+        body = (f"--{b}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
+                f"Content-Type: application/octet-stream\r\n\r\n").encode("utf-8") + data + \
+               (f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{b}--\r\n").encode("utf-8")
+        req = urllib.request.Request(self.url + "/upload/image", data=body,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                info = json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"ComfyUI /upload/image: HTTP {e.code} {e.read().decode('utf-8', 'replace')[:300]}")
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"ComfyUI not reachable at {self.url} ({e.reason}) - is it running?")
+        sub = info.get("subfolder") or ""
+        return f"{sub}/{info.get('name', name)}" if sub else info.get("name", name)
+
 
 def comfy() -> Comfy:
     return Comfy(config.load_settings().get("comfyui_url"))
@@ -177,6 +201,7 @@ def guess_mapping(wf: Dict[str, Any]) -> Dict[str, Any]:
         "seed": pick(lambda f: f["kind"] == "number" and f["input"] in ("seed", "noise_seed")),
         "width": pick(lambda f: f["kind"] == "number" and f["input"] == "width"),
         "height": pick(lambda f: f["kind"] == "number" and f["input"] == "height"),
+        "image": pick(lambda f: f["class"] in ("LoadImage", "LoadImageOutput") and f["input"] == "image"),
     }
     return {k: v for k, v in m.items() if v}
 
@@ -352,6 +377,9 @@ class RenderJob:
             mapping = load_mapping(preset["workflow"])
             if not mapping.get("prompt"):
                 raise ValueError(f"workflow '{preset['workflow']}' has no prompt field mapped - open Settings > Workflows")
+            if preset.get("start_frame") and not mapping.get("image"):
+                raise ValueError(f"this preset uses the source image as the first frame, but workflow '{preset['workflow']}' "
+                                 "has no 'first frame image' field mapped - choose its Load Image node in Settings > Workflows")
         else:
             mapping = {}
             key = (config.load_settings().get("api_keys") or {}).get(preset["backend"], "")
@@ -390,9 +418,25 @@ class RenderJob:
             out_dir = os.path.join(RENDER_DIR, day)
             os.makedirs(out_dir, exist_ok=True)
             done = 0
+            uploaded: Dict[str, str] = {}                 # source picture -> its name in ComfyUI's input folder
             for it in items:
                 text = " ".join(it["text"].split())
                 key = prompt_key(text)
+                start = ""
+                if preset.get("start_frame"):
+                    src = it.get("image") or ""
+                    if not (src and os.path.isfile(src)):
+                        with self.lock:
+                            self.state["errors"] += preset["batch"]
+                            self.state["last_error"] = ("no source image is known for this prompt, so there is no first "
+                                                        "frame to send - render it from the card it was written on")
+                        done += preset["batch"]
+                        self._set(done=done)
+                        continue
+                    if src not in uploaded:
+                        self._set(phase="sending the first frame to ComfyUI")
+                        uploaded[src] = c.upload(src)
+                    start = uploaded[src]
                 for b in range(preset["batch"]):
                     if self.cancel.is_set():
                         raise InterruptedError
@@ -407,6 +451,8 @@ class RenderJob:
                             wf[ref[0]]["inputs"][ref[1]] = value
                     setf("prompt", text)
                     setf("seed", seed)
+                    if start:
+                        setf("image", start)
                     if preset.get("negative"):
                         setf("negative", preset["negative"])
                     w, h = int(preset.get("width") or 0), int(preset.get("height") or 0)
@@ -437,6 +483,8 @@ class RenderJob:
                             rec = {"key": key, "prompt": text, "path": path, "seed": seed, "preset": preset["name"],
                                    "workflow": preset["workflow"], "comfy_file": im["filename"],
                                    "made": _dt.datetime.now().isoformat(timespec="seconds"), "card": it.get("card", "")}
+                            if start:
+                                rec["start_frame"] = it.get("image")
                             with open(INDEX, "a", encoding="utf-8") as fh:
                                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                             with self.lock:
